@@ -8,7 +8,7 @@ let current = 'en'
 /** Sets the UI language from the plugin option. Unknown values are ignored. */
 export const setLang = (code: unknown): void => {
   const value = typeof code === 'string' ? code.trim().toLowerCase() : ''
-  if (value in catalogs) current = value
+  current = value in catalogs ? value : 'en'
 }
 export const lang = (): string => current
 

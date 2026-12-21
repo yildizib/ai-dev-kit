@@ -4,7 +4,6 @@ import type { Hook, Register } from 'claude-code'
 import type { Data, Status, Task, UiState } from '../types'
 import {
   STATUSES,
-  STATUS_TEXT,
   changedAt,
   colorOf,
   counts,
@@ -24,6 +23,7 @@ import {
 } from './model'
 import type { NewTask, Outcome, Patch } from './model'
 import { STAGE, chevron, mark, mix, pill, short, stamp, took } from './look'
+import { setLang, t as tl } from './i18n'
 
 const PLUGIN = 'task-tracker'
 const PANE = 'tasks'
@@ -97,6 +97,7 @@ const TASK_PROPS = {
 
 // Each project has its own file, under its root: a shell `cd` moves the
 // working directory, never the root.
+const statusLabel = (status: Status): string => tl(`status.${status}` as const)
 const fileOf = async ($: D): Promise<string> => `${await $.session.root()}/${FILE}`
 
 async function load($: D): Promise<Data> {
@@ -141,13 +142,14 @@ function mutate<T>(
   return result
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  setLang(options.lang)
   // ---- session start: command, tools, first load
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'board',
-      description: 'Open the task pane (epics and subtasks)',
+      description: tl('cmd.board'),
     })
 
     await $.tool.register({
@@ -221,7 +223,7 @@ export const register: Register = on => {
 
     try {
       const loaded = await sync($)
-      if (loaded.tasks.length > 0) void $.ui.open({ id: PANE, title: 'Tasks' })
+      if (loaded.tasks.length > 0) void $.ui.open({ id: PANE, title: tl('pane.title') })
     } catch (err) {
       $.ui.status(`task-tracker: ${String((err as Error).message)}`)
     }
@@ -236,10 +238,10 @@ export const register: Register = on => {
 
   on('command.run', { command: 'board' }, async $ => {
     const loaded = await sync($).catch(() => emptyData())
-    await $.ui.open({ id: PANE, title: 'Tasks' })
+    await $.ui.open({ id: PANE, title: tl('pane.title') })
     const c = counts(loaded)
     return {
-      text: `Tasks: ${loaded.tasks.length} (in progress ${c.in_progress}, blocked ${c.blocked}, completed ${c.completed})`,
+      text: tl('board.summary', { total: loaded.tasks.length, inProgress: c.in_progress, blocked: c.blocked, completed: c.completed }),
     }
   })
 
@@ -271,7 +273,7 @@ export const register: Register = on => {
       ),
     )
     if (out.error !== undefined) return { deny: out.error }
-    void $.ui.open({ id: PANE, title: 'Tasks' })
+    void $.ui.open({ id: PANE, title: tl('pane.title') })
     return done(
       `created ${out.created.length}: ${out.created.map(t => `${t.id} ${t.title}`).join('; ')}`,
     )
@@ -390,7 +392,7 @@ export const register: Register = on => {
       )
     }
     const stage = (status: Status) =>
-      badge(STATUS_TEXT[status], STAGE[status].fill, STAGE[status].ink)
+      badge(statusLabel(status), STAGE[status].fill, STAGE[status].ink)
     const tag = (name: string) => {
       const color = colorOf(d, name)
       return badge(name, mix(color, '#ffffff', 0.76), mix(color, '#000000', 0.5))
@@ -437,10 +439,10 @@ export const register: Register = on => {
       ...(has.updated ? [cell(11, time('updatedAt'))] : []),
       ...(has.completed ? [cell(11, time('completedAt'))] : []),
     ]
-    const HEADINGS = { createdAt: 'CREATED', updatedAt: 'UPDATED', completedAt: 'COMPLETED' }
+    const HEADINGS = { createdAt: tl('heading.created'), updatedAt: tl('heading.updated'), completedAt: tl('heading.completed') }
     const headings = (group: string) =>
-      columns(heading('STAGE'), heading('LABELS'), key =>
-        heading(group === RECENT && key === 'updatedAt' ? 'CHANGED' : HEADINGS[key]),
+      columns(heading(tl('heading.stage')), heading(tl('heading.labels')), key =>
+        heading(group === RECENT && key === 'updatedAt' ? tl('heading.changed') : HEADINGS[key]),
       )
 
     const detail = (t: Task) => {
@@ -469,9 +471,9 @@ export const register: Register = on => {
           <Box flexDirection="row" justifyContent="space-between" alignItems="center">
             <Select
               key={`status:${t.id}`}
-              label="Stage"
+              label={tl('field.stage')}
               value={t.status}
-              options={STATUSES.map(v => ({ value: v, label: STATUS_TEXT[v] }))}
+              options={STATUSES.map(v => ({ value: v, label: statusLabel(v) }))}
               onSelect={v => {
                 if (isStatus(v)) setStatus(t.id, v)
               }}
@@ -484,18 +486,18 @@ export const register: Register = on => {
           {t.note !== '' && <Text color="warning">Note: {t.note}</Text>}
           {parent !== undefined && (
             <Box flexDirection="column">
-              {heading('EPIC')}
+              {heading(tl('heading.epic'))}
               <Button key="parent" plain onPress={() => goTo({ open: parent.id })}>
                 {parent.title}
               </Button>
             </Box>
           )}
           <Box flexDirection="row" flexWrap="wrap" gap="md">
-            {fact('CREATED', stamp(t.createdAt))}
-            {t.startedAt !== undefined && fact('STARTED', stamp(t.startedAt))}
-            {fact('UPDATED', stamp(t.updatedAt))}
-            {t.completedAt !== undefined && fact('COMPLETED', stamp(t.completedAt))}
-            {duration !== undefined && fact('TOOK', duration)}
+            {fact(tl('heading.created'), stamp(t.createdAt))}
+            {t.startedAt !== undefined && fact(tl('heading.started'), stamp(t.startedAt))}
+            {fact(tl('heading.updated'), stamp(t.updatedAt))}
+            {t.completedAt !== undefined && fact(tl('heading.completed'), stamp(t.completedAt))}
+            {duration !== undefined && fact(tl('heading.took'), duration)}
           </Box>
           {t.labels.length > 0 && (
             <Box flexDirection="row" flexWrap="wrap" gap="xs">
@@ -504,7 +506,7 @@ export const register: Register = on => {
           )}
           {t.links.length > 0 && (
             <Box flexDirection="column" gap="xs">
-              {heading('LINKS')}
+              {heading(tl('heading.links'))}
               {t.links.map(l => (
                 <Box flexDirection="row" gap="sm">
                   <Text dimColor>{l.kind === 'pr' ? 'PR' : l.kind}</Text>
@@ -514,13 +516,13 @@ export const register: Register = on => {
             </Box>
           )}
           <Box flexDirection="column" gap="xs">
-            {heading('ACTIVITY')}
+            {heading(tl('heading.activity'))}
             {t.history
               .slice(-5)
               .reverse()
               .map(entry => (
                 <Text dimColor size="footnote">
-                  {stamp(entry.at)} · {entry.by === 'ai' ? 'AI' : 'You'} · {entry.text}
+                  {stamp(entry.at)} · {entry.by === 'ai' ? tl('actor.ai') : tl('actor.you')} · {entry.text}
                 </Text>
               ))}
           </Box>
@@ -540,13 +542,13 @@ export const register: Register = on => {
             <Button
               key={`mark:${place}`}
               plain
-              label={t.status === 'completed' ? `Reopen ${t.id}` : `Complete ${t.id}`}
+              label={t.status === 'completed' ? tl('action.reopen', { id: t.id }) : tl('action.complete', { id: t.id })}
               onPress={() => setStatus(t.id, t.status === 'completed' ? reopen : 'completed')}
             >
               {Svg ? (
                 <Svg
                   source={drawn.source}
-                  alt={STATUS_TEXT[t.status]}
+                  alt={statusLabel(t.status)}
                   width={drawn.width}
                   height={drawn.height}
                 />
@@ -597,7 +599,7 @@ export const register: Register = on => {
                 dimColor={page === 0}
                 onPress={() => turn(Math.max(0, page - 1))}
               >
-                Previous
+                {tl('nav.previous')}
               </Button>
               <Button
                 key={`next:${group}`}
@@ -605,7 +607,7 @@ export const register: Register = on => {
                 dimColor={page === last}
                 onPress={() => turn(Math.min(last, page + 1))}
               >
-                Next
+                {tl('nav.next')}
               </Button>
             </Box>
           ),
@@ -687,10 +689,10 @@ export const register: Register = on => {
       <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="sm">
         <Box flexDirection="column" flexShrink={1} minWidth={0}>
           <Text weight="bold" size="title">
-            Tasks
+            {tl('pane.title')}
           </Text>
           <Text dimColor size="footnote" tabular wrap="truncate-end">
-            {project} · {c.completed} of {live} done · {overall}%
+            {tl('summary.progress', { project, completed: c.completed, live, percent: overall })}
           </Text>
         </Box>
         <Box flexDirection="row" flexShrink={0} gap="sm">
@@ -700,11 +702,11 @@ export const register: Register = on => {
               plain
               onPress={() => goTo({ status: s.status === 'completed' ? 'all' : 'completed' })}
             >
-              {s.status === 'completed' ? 'Show open tasks' : `Show completed (${c.completed})`}
+              {s.status === 'completed' ? tl('button.showOpen') : tl('button.showCompleted', { count: c.completed })}
             </Button>
           )}
           <Button key="refresh" plain onPress={() => void sync($)}>
-            Refresh
+            {tl('button.refresh')}
           </Button>
         </Box>
       </Box>
@@ -721,7 +723,7 @@ export const register: Register = on => {
     const chosen = d.tasks.find(t => t.id === s.selected)
     const opened = d.tasks.find(t => t.id === s.open)
     if (chosen) {
-      const from = filtering ? 'Results' : (opened?.title ?? (s.open === OTHER ? 'Other tasks' : 'Tasks'))
+      const from = filtering ? tl('nav.results') : (opened?.title ?? (s.open === OTHER ? tl('nav.otherTasks') : tl('pane.title')))
       return (
         <Box flexDirection="column" gap="sm">
           {back(from, { selected: '' })}
@@ -740,20 +742,20 @@ export const register: Register = on => {
         <Box flexDirection="column" gap="sm">
           {summary}
           <Box flexDirection="row" justifyContent="space-between" alignItems="center">
-            {back('All epics', { open: '', pages: {} })}
+            {back(tl('nav.allEpics'), { open: '', pages: {} })}
             {opened && (
               <Button
                 key="epic-details"
                 plain
                 onPress={() => patchUi({ selected: opened.id })}
               >
-                Epic details
+                {tl('nav.epicDetails')}
               </Button>
             )}
           </Box>
           {p && p.total > 0 && bar(Math.round((p.done / p.total) * 100))}
-          {taskCard(s.open, opened?.title ?? 'Other tasks', list, fit(body - 13, 4))}
-          {list.length === 0 && <Text dimColor>Nothing open here: every task is completed.</Text>}
+          {taskCard(s.open, opened?.title ?? tl('nav.otherTasks'), list, fit(body - 13, 4))}
+          {list.length === 0 && <Text dimColor>{tl('empty.openAllDone')}</Text>}
         </Box>
       )
     }
@@ -762,7 +764,7 @@ export const register: Register = on => {
       <Box flexDirection="column" gap="sm">
         <Input
           key="q"
-          placeholder="Search tasks, labels, links…"
+          placeholder={tl('search.placeholder')}
           value={s.query}
           submitLabel="search"
           onInput={v => patchUi({ query: v, pages: {} })}
@@ -773,18 +775,18 @@ export const register: Register = on => {
             <Button
               key={`stage:${v}`}
               plain
-              label={`${STATUS_TEXT[v]} ${c[v]}`}
+              label={`${statusLabel(v)} ${c[v]}`}
               onPress={() => patchUi({ status: s.status === v ? 'all' : v, pages: {} })}
             >
-              {badge(`${STATUS_TEXT[v]} ${c[v]}`, STAGE[v].fill, STAGE[v].ink, s.status === v)}
+              {badge(`${statusLabel(v)} ${c[v]}`, STAGE[v].fill, STAGE[v].ink, s.status === v)}
             </Button>
           ))}
           <Select
             key="f-label"
-            label="Label"
+            label={tl('field.label')}
             value={s.label}
             options={[
-              { value: 'all', label: 'All' },
+              { value: 'all', label: tl('filter.all') },
               ...d.labels.map(l => ({ value: l.name, label: l.name })),
             ]}
             onSelect={v => patchUi({ label: v, pages: {} })}
@@ -795,7 +797,7 @@ export const register: Register = on => {
               plain
               onPress={() => goTo({ query: '', status: 'all', label: 'all' })}
             >
-              Clear filters
+              {tl('filter.clear')}
             </Button>
           )}
         </Box>
@@ -809,9 +811,9 @@ export const register: Register = on => {
           {summary}
           {filters}
           {found.length === 0 ? (
-            <Text dimColor>No matching tasks.</Text>
+            <Text dimColor>{tl('empty.noMatch')}</Text>
           ) : (
-            taskCard('found', s.status === 'completed' ? 'Completed' : 'Results', found, fit(body - 15, 4))
+            taskCard('found', s.status === 'completed' ? tl('group.completed') : tl('nav.results'), found, fit(body - 15, 4))
           )}
         </Box>
       )
@@ -829,7 +831,7 @@ export const register: Register = on => {
         return { id: r.task.id, title: r.task.title, done: p.done, total: p.total }
       }),
       ...(singles.length > 0
-        ? [{ id: OTHER, title: 'Other tasks', done: looseDone, total: loose.length }]
+        ? [{ id: OTHER, title: tl('nav.otherTasks'), done: looseDone, total: loose.length }]
         : []),
     ]
     const free = fit(body - 17, 6)
@@ -840,11 +842,11 @@ export const register: Register = on => {
       <Box flexDirection="column" gap="sm">
         {summary}
         {filters}
-        {recent.length > 0 && taskCard(RECENT, 'Recent', recent, recentLines)}
+        {recent.length > 0 && taskCard(RECENT, tl('group.recent'), recent, recentLines)}
         {entries.length > 0 &&
           card(
             'epics',
-            'Epics',
+            tl('group.epics'),
             null,
             list.shown.map(x => entry(x.id, x.title, x.done, x.total)),
             list.pager,
@@ -852,8 +854,8 @@ export const register: Register = on => {
         {entries.length === 0 && (
           <Text dimColor>
             {d.tasks.length === 0
-              ? 'No tasks yet. They appear here when the AI records a plan.'
-              : 'Nothing open: every task is completed.'}
+              ? tl('empty.none')
+              : tl('empty.allDone')}
           </Text>
         )}
       </Box>
@@ -874,11 +876,11 @@ export const register: Register = on => {
       <Box flexDirection="row" alignItems="center" gap={1}>
         <Button
           key="open-board"
-          onPress={() => void $.ui.open({ id: PANE, title: 'Tasks' })}
+          onPress={() => void $.ui.open({ id: PANE, title: tl('pane.title') })}
         >
-          {`Tasks ${c.completed}/${d.tasks.length - c.cancelled}`}
+          {tl('button.board', { done: c.completed, total: d.tasks.length - c.cancelled })}
         </Button>
-        {c.blocked > 0 && <Text color="error">{c.blocked} blocked</Text>}
+        {c.blocked > 0 && <Text color="error">{tl('badge.blocked', { count: c.blocked })}</Text>}
         {current && (
           <Text dimColor wrap="truncate-end">
             {current.title}

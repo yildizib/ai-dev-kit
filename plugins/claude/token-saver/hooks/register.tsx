@@ -1,4 +1,5 @@
 import { atom, read, update } from 'claude-code'
+import { lang, setLang, t as tl } from './i18n'
 import type { Register } from 'claude-code'
 
 import { COMPACT_INSTRUCTIONS, decide, parseConfig } from './autocompact.mjs'
@@ -28,10 +29,16 @@ const tick = atom({ plugin: 'token-saver', key: 'tick' } as const, 0, {
 })
 
 type Scope = 'session' | 'project' | 'global'
+// Localized name of a compression method; unknown methods keep their id.
+const methodName = (method: string): string => {
+  const key = `method.${method}` as Parameters<typeof tl>[0]
+  const text = tl(key)
+  return text === undefined || text === key ? methodLabel(method) : text
+}
 const SCOPES: { id: Scope; label: string }[] = [
-  { id: 'session', label: 'Session' },
-  { id: 'project', label: 'Project' },
-  { id: 'global', label: 'All projects' },
+  { id: 'session', label: 'scope.session' },
+  { id: 'project', label: 'scope.project' },
+  { id: 'global', label: 'scope.global' },
 ]
 const detailScope = atom({ plugin: 'token-saver', key: 'detailScope' } as const, 'session' as Scope, {
   shape: 'detail-scope-1',
@@ -140,14 +147,14 @@ async function contextAction($: any) {
     ctxState = state
     if (action === 'none') return
 
-    const now = `${percent}% of the context window`
+    const now = tl('context.share', { percent })
     if (action === 'warn') {
-      $.ui.toast(`token-saver: context is ${now}. Consider /compact at a good stopping point.`)
+      $.ui.toast(tl('context.warn', { now }))
       await logEvent($, 'auto-compact-warn', { percent, threshold: cfg.threshold, mode: cfg.mode })
       return
     }
 
-    $.ui.toast(`token-saver: context is ${now}, compacting (switch off: /token-saver context off)`)
+    $.ui.toast(tl('context.compacting', { now }))
     // The turn that just ended may still be settling: retry a few times.
     let lastError = ''
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -178,14 +185,15 @@ async function contextAction($: any) {
 
 let ticks = 0
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  setLang(options.lang)
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'token-saver',
-      description: 'Token Saver statistics in the side panel: /token-saver usage | usage detail',
+      description: tl('cmd.description'),
     })
     if ((await $.env.get('TOKEN_SAVER_PANEL')) === '1') {
-      void $.ui.open({ id: PANE, title: 'Token Saver' })
+      void $.ui.open({ id: PANE, title: tl('pane.title') })
     }
     void scan($)
     $.clock.every(5000, async () => {
@@ -212,28 +220,28 @@ export const register: Register = on => {
     if (safe && (first === 'status' || first === 'context' || (words.length === 2 && /^[a-z]+$/.test(first) && /^(open|close|on|off|status)$/.test(second)))) {
       try {
         const r = await $.process.run(['node', `${$.plugin.root}/scripts/mode.js`, ...words], {
-          env: await $.process.hookEnv(),
+          env: { ...(await $.process.hookEnv()), DEVKIT_LANG: lang() },
         })
-        return { text: r.stdout.trim() || r.stderr.trim() || 'token-saver: no output' }
+        return { text: r.stdout.trim() || r.stderr.trim() || tl('cmd.noOutput') }
       } catch (err) {
-        return { text: `token-saver: could not run mode.js (${String(err)})` }
+        return { text: tl('cmd.modeFailed', { error: String(err) }) }
       }
     }
     if (arg === 'usage detail' || arg === 'detail') {
-      await $.ui.open({ id: DETAIL, title: 'Token Saver: usage detail' })
+      await $.ui.open({ id: DETAIL, title: tl('pane.detailTitle') })
       void scan($)
-      return { text: 'Token Saver usage detail opened in the side panel (Session / Project / All projects).' }
+      return { text: tl('cmd.detailOpened') }
     }
     if (arg !== '' && arg !== 'usage' && arg !== 'stats' && arg !== 'panel') {
       return {
-        text: 'Usage: /token-saver usage | usage detail | status | <feature> open|close | context 0.70 [compact|warn|off]   (features: delta, dedup, format, truncate, adaptive, guard)',
+        text: tl('cmd.usage'),
       }
     }
     await scan($) // /token-saver usage prints in the chat; the panels are opened by `usage detail`. So the numbers below include Claude's current usage
     const { who, s } = await overview($)
     const name = (who.project ?? '').split('/').filter(Boolean).pop() ?? 'project'
 
-    return { text: renderReport(s, { projectName: name }) }
+    return { text: renderReport(s, { projectName: name, lang: lang() }) }
   })
 
   on('ui.render', { component: 'Pane', requestId: DETAIL }, async ($, e) => {
@@ -292,14 +300,14 @@ export const register: Register = on => {
       )
     const maxMethod = Math.max(1, ...x.methods.map(m => m.tokens), x.blockedReadTokens)
     const methodRows = [
-      ...x.methods.map(m => ({ k: m.method, label: `${methodLabel(m.method)} (${m.count}×)`, tokens: m.tokens })),
-      ...(x.readBlocks ? [{ k: 'blocked', label: `blocked re-reads (${x.readBlocks}×)`, tokens: x.blockedReadTokens }] : []),
+      ...x.methods.map(m => ({ k: m.method, label: `${methodName(m.method)} (${m.count}×)`, tokens: m.tokens })),
+      ...(x.readBlocks ? [{ k: 'blocked', label: tl('row.blockedReads', { count: x.readBlocks }), tokens: x.blockedReadTokens }] : []),
     ]
     const buckets = d.timeline.buckets
     const peak = buckets.reduce((m, b) => Math.max(m, b.tokens), 0)
     const maxSkill = Math.max(1, ...d.skills.map(k => k.calls))
     const scopeTitle =
-      scope === 'session' ? 'This session' : scope === 'project' ? `Project: ${name}` : `All projects (${x.sessions} sessions)`
+      scope === 'session' ? tl('block.session') : scope === 'project' ? tl('block.project', { name }) : tl('block.global', { sessions: x.sessions })
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -310,7 +318,7 @@ export const register: Register = on => {
               variant={sc.id === scope ? 'primary' : 'secondary'}
               onPress={() => update($, detailScope, () => sc.id)}
             >
-              {sc.label}
+              {tl(sc.label as `scope.${Scope}`)}
             </Button>
           ))}
         </Box>
@@ -320,15 +328,15 @@ export const register: Register = on => {
           <Box flexDirection="column" gap={1}>
             <Box justifyContent="space-between">
               <Text bold color="success">
-                ~{formatTokens(x.totalNetTokens)} tokens saved
+                {tl('row.tokensSaved', { tokens: formatTokens(x.totalNetTokens) })}
               </Text>
-              <Text bold>{x.percentSaved === null ? 'n/a' : formatPercent(x.percentSaved)}</Text>
+              <Text bold>{x.percentSaved === null ? tl('row.notAvailable') : formatPercent(x.percentSaved)}</Text>
             </Box>
             {row(
               'share',
               x.percentSaved === null
-                ? 'Share of new input (usage pending)'
-                : `Share of new input (${formatTokens(x.newInputTokens)} used)`,
+                ? tl('row.sharePending')
+                : tl('row.shareUsed', { tokens: formatTokens(x.newInputTokens) }),
               formatPercent(x.percentSaved),
               x.percentSaved,
               'success',
@@ -336,7 +344,7 @@ export const register: Register = on => {
             {x.toolCalls > 0
               ? row(
                   'out',
-                  `Tool output, ${x.toolCalls} calls`,
+                  tl('row.toolOutput', { calls: x.toolCalls }),
                   `${formatTokens(x.seenTokens)} → ${formatTokens(x.sentTokens)}  −${formatPercent(x.outputReducedPercent)}`,
                   x.outputReducedPercent,
                   'claude',
@@ -345,23 +353,23 @@ export const register: Register = on => {
             {x.repeatPercent !== null && x.fingerprinted > 0
               ? row(
                   'rep',
-                  `Repeated results (${x.repeats} of ${x.fingerprinted})`,
+                  tl('row.repeated', { repeats: x.repeats, total: x.fingerprinted }),
                   `~${formatTokens(x.repeatTokens)}`,
                   x.repeatPercent,
                   'warning',
                 )
               : null}
             <Text dimColor>
-              {x.contextTokens !== null ? `Context now ${formatTokens(x.contextTokens)} · ` : ''}
-              {x.usage.turns} turns · {formatTokens(x.usage.output)} output
+              {x.contextTokens !== null ? tl('row.contextNow', { tokens: formatTokens(x.contextTokens) }) : ''}
+              {tl('row.turns', { turns: x.usage.turns, tokens: formatTokens(x.usage.output) })}
             </Text>
           </Box>,
         )}
 
         {section(
-          'Savings over time',
+          tl('section.overTime'),
           buckets.length === 0 ? (
-            <Text dimColor>No savings recorded yet.</Text>
+            <Text dimColor>{tl('empty.noSavings')}</Text>
           ) : (
             <Box flexDirection="column" gap={0}>
               <Box mono>
@@ -380,7 +388,7 @@ export const register: Register = on => {
 
         {methodRows.length > 0
           ? section(
-              'Where the savings came from',
+              tl('section.whereFrom'),
               <Box flexDirection="column" gap={1}>
                 {methodRows.map(r => row(r.k, r.label, `~${formatTokens(r.tokens)}`, (r.tokens / maxMethod) * 100, 'permission'))}
                 {x.readBackTokens > 0 ? (
@@ -391,14 +399,14 @@ export const register: Register = on => {
           : null}
 
         {d.tools.length > 0
-          ? section('By tool', <Box flexDirection="column" gap={1}>{groupRows(d.tools, 'claude', 't:')}</Box>, 'seen → sent')
+          ? section(tl('section.byTool'), <Box flexDirection="column" gap={1}>{groupRows(d.tools, 'claude', 't:')}</Box>, tl('section.seenSent'))
           : null}
         {d.mcp.length > 0
-          ? section('By MCP server', <Box flexDirection="column" gap={1}>{groupRows(d.mcp, 'permission', 'm:')}</Box>, 'seen → sent')
+          ? section(tl('section.byMcp'), <Box flexDirection="column" gap={1}>{groupRows(d.mcp, 'permission', 'm:')}</Box>, tl('section.seenSent'))
           : null}
         {d.skills.length > 0
           ? section(
-              'Skills used',
+              tl('section.skills'),
               <Box flexDirection="column" gap={1}>
                 {d.skills.slice(0, 8).map(k => row(`k:${k.name}`, k.name, `${k.calls}×`, (k.calls / maxSkill) * 100, 'success'))}
               </Box>,
@@ -408,7 +416,7 @@ export const register: Register = on => {
 
         {topEvents(x, 5).length > 0
           ? section(
-              'Biggest compressions',
+              tl('section.biggest'),
               <Box flexDirection="column" gap={0}>
                 {topEvents(x, 5).map((ev, i) => (
                   <Text key={`b${i}`} dimColor>
@@ -428,9 +436,9 @@ export const register: Register = on => {
         )}
 
         <Text dimColor>
-          Estimates (chars / 4), net of read-backs. Usage comes from Claude transcripts
-          {cache.complete === false ? ' (still scanning older sessions)' : ''}. Percent = saved / (saved + new input).
-          Skills appear once a Skill call has been logged.
+          {tl('note.estimates')}
+          {cache.complete === false ? tl('note.scanning') : ''}{tl('note.percent')}
+          {' '}{tl('note.skills')}
         </Text>
       </Box>
     )
@@ -468,9 +476,9 @@ export const register: Register = on => {
     const block = (title: string, x: ScopeWithUsage) => {
       const maxMethod = Math.max(1, ...x.methods.map(m => m.tokens), x.blockedReadTokens)
       const rows = [
-        ...x.methods.map(m => ({ label: `${methodLabel(m.method)} (${m.count}×)`, tokens: m.tokens })),
+        ...x.methods.map(m => ({ label: `${methodName(m.method)} (${m.count}×)`, tokens: m.tokens })),
         ...(x.readBlocks
-          ? [{ label: `blocked re-reads (${x.readBlocks}×)`, tokens: x.blockedReadTokens }]
+          ? [{ label: tl('row.blockedReads', { count: x.readBlocks }), tokens: x.blockedReadTokens }]
           : []),
       ]
       return (
@@ -483,21 +491,21 @@ export const register: Register = on => {
           </Box>
           <Box justifyContent="space-between">
             <Text bold color="success">
-              ~{formatTokens(x.totalNetTokens)} tokens saved
+              {tl('row.tokensSaved', { tokens: formatTokens(x.totalNetTokens) })}
             </Text>
-            <Text bold>{x.percentSaved === null ? 'n/a' : formatPercent(x.percentSaved)}</Text>
+            <Text bold>{x.percentSaved === null ? tl('row.notAvailable') : formatPercent(x.percentSaved)}</Text>
           </Box>
           {row(
             x.percentSaved === null
-              ? 'Share of new input (usage pending)'
-              : `Share of new input (${formatTokens(x.newInputTokens)} used)`,
+              ? tl('row.sharePending')
+              : tl('row.shareUsed', { tokens: formatTokens(x.newInputTokens) }),
             formatPercent(x.percentSaved),
             x.percentSaved,
             'success',
           )}
           {x.toolCalls > 0
             ? row(
-                `Tool output, ${x.toolCalls} calls`,
+                tl('row.toolOutput', { calls: x.toolCalls }),
                 `${formatTokens(x.seenTokens)} → ${formatTokens(x.sentTokens)}  −${formatPercent(x.outputReducedPercent)}`,
                 x.outputReducedPercent,
                 'claude',
@@ -505,7 +513,7 @@ export const register: Register = on => {
             : null}
           {rows.length > 0 ? (
             <Box flexDirection="column" gap={0}>
-              <Text dimColor>Where the savings came from</Text>
+              <Text dimColor>{tl('section.whereFrom')}</Text>
               {rows.map(r =>
                 row(r.label, `~${formatTokens(r.tokens)}`, (r.tokens / maxMethod) * 100, 'permission'),
               )}
@@ -530,12 +538,12 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        {block('This session', s.session)}
-        {block(`Project: ${name}`, s.project)}
-        {block(`All projects (${s.global.sessions} sessions)`, s.global)}
+        {block(tl('block.session'), s.session)}
+        {block(tl('block.project', { name }), s.project)}
+        {block(tl('block.global', { sessions: s.global.sessions }), s.global)}
         <Text dimColor>
-          Estimates (chars / 4), net of read-backs. Usage comes from Claude transcripts
-          {cache.complete === false ? ' (still scanning older sessions)' : ''}. Percent = saved / (saved + new input).
+          {tl('note.estimates')}
+          {cache.complete === false ? tl('note.scanning') : ''}{tl('note.percent')}
         </Text>
       </Box>
     )

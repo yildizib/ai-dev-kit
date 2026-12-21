@@ -1,6 +1,8 @@
 // Pure aggregation of the audit log, shared by the side panel and scripts/stats.js.
 // All token figures are chars / 4 heuristics.
 
+import { reportText } from './report-text.mjs';
+
 export function parseLog(text) {
   const out = [];
   for (const line of String(text || '').split('\n')) {
@@ -249,16 +251,18 @@ const METHOD_LABEL = {
   truncate: 'truncation',
 };
 
-export function methodLabel(m) {
-  return METHOD_LABEL[m] || m;
+export function methodLabel(m, tx = reportText('en')) {
+  const key = `method.${m}`;
+  const text = tx(key);
+  return text !== key ? text : METHOD_LABEL[m] || m;
 }
 
 /** "Bash 31.2k → 3.4k (-89%)": the size of a result before and after. */
-export function sizeChange(seenChars, sentChars) {
+export function sizeChange(seenChars, sentChars, tx = reportText('en')) {
   const a = Math.round(seenChars / 4);
   const b = Math.round(sentChars / 4);
   const pct = seenChars > 0 ? Math.round(((seenChars - sentChars) / seenChars) * 100) : 0;
-  return `${formatTokens(a)} → ${formatTokens(b)} tokens (−${pct}%)`;
+  return tx('tokensChange', { a: formatTokens(a), b: formatTokens(b), pct });
 }
 
 /** The biggest compressions in a summary, largest saving first. */
@@ -269,23 +273,23 @@ export function topEvents(s, n = 3) {
 }
 
 /** One scope as aligned text lines. */
-export function renderScope(title, x) {
+export function renderScope(title, x, tx = reportText('en')) {
   const pad = (l) => l.padEnd(14);
   const lines = [`━━ ${title} ${'━'.repeat(Math.max(2, 44 - title.length))}`];
   if (x.contextTokens !== null && x.contextTokens !== undefined) {
-    lines.push(`${pad('Context now')}${formatTokens(x.contextTokens)} tokens (last prompt size)`);
+    lines.push(`${pad(tx('contextNow'))}${tx('contextValue', { tokens: formatTokens(x.contextTokens) })}`);
   }
   if (x.percentSaved === null) {
-    lines.push(`${pad('Claude used')}usage data pending`);
+    lines.push(`${pad(tx('claudeUsed'))}${tx('usagePending')}`);
   } else {
     lines.push(
-      `${pad('Claude used')}${formatTokens(x.newInputTokens)} new input · ${formatTokens(x.usage.output)} output · ${x.usage.turns} turns`
+      `${pad(tx('claudeUsed'))}${tx('usedLine', { input: formatTokens(x.newInputTokens), output: formatTokens(x.usage.output), turns: x.usage.turns })}`
     );
   }
   if (x.toolCalls > 0) {
     const pct = x.outputReducedPercent ?? 0;
     lines.push(
-      `${pad('Tool output')}${formatTokens(x.seenTokens)} → ${formatTokens(x.sentTokens)} tokens  ${bar(pct)}  −${formatPercent(pct)}  (${x.toolCalls} calls)`
+      `${pad(tx('toolOutput'))}${tx('toolLine', { seen: formatTokens(x.seenTokens), sent: formatTokens(x.sentTokens), bar: bar(pct), pct: formatPercent(pct), calls: x.toolCalls })}`
     );
   }
   const tools = Object.entries(x.byTool || {})
@@ -294,43 +298,42 @@ export function renderScope(title, x) {
     .map(([name, t]) => {
       const short = name.startsWith('mcp__') ? `mcp:${name.split('__').pop()}` : name;
       const saved = t.savedChars > 0 ? `, −${Math.round((t.savedChars / t.seenChars) * 100)}%` : '';
-      const rep = t.repeats ? `, ${t.repeats} repeats` : '';
+      const rep = t.repeats ? tx('repeatsShort', { n: t.repeats }) : '';
       return `${short} ${formatTokens(Math.round(t.seenChars / 4))} (${t.calls}×${saved}${rep})`;
     });
-  if (tools.length) lines.push(`${pad('  by tool')}${tools.join(' · ')}`);
+  if (tools.length) lines.push(`${pad(tx('byTool'))}${tools.join(' · ')}`);
   if (x.repeatPercent !== null && x.repeatPercent !== undefined && x.fingerprinted > 0) {
     lines.push(
-      `${pad('Repeats')}${x.repeats} of ${x.fingerprinted} results (${formatPercent(x.repeatPercent)}) were identical to an earlier one, ` +
-        `~${formatTokens(x.repeatTokens)} tokens`
+      `${pad(tx('repeats'))}${tx('repeatsLine', { repeats: x.repeats, total: x.fingerprinted, pct: formatPercent(x.repeatPercent), tokens: formatTokens(x.repeatTokens) })}`
     );
   }
   const share = x.percentSaved === null ? 0 : x.percentSaved;
   lines.push(
-    `${pad('Saved (net)')}~${formatTokens(x.totalNetTokens)} tokens   ${bar(share)}  ` +
-      (x.percentSaved === null ? 'share pending (usage not read yet)' : `${formatPercent(x.percentSaved)} of new input`)
+    `${pad(tx('savedNet'))}${tx('savedLine', { tokens: formatTokens(x.totalNetTokens), bar: bar(share), share: x.percentSaved === null ? tx('sharePending') : tx('shareOf', { pct: formatPercent(x.percentSaved) }) })}`
   );
-  const parts = x.methods.map((m) => `${methodLabel(m.method)} ${formatTokens(m.tokens)} (${m.count}×)`);
-  if (x.readBlocks) parts.push(`blocked re-reads ${formatTokens(x.blockedReadTokens)} (${x.readBlocks}×)`);
-  if (parts.length) lines.push(`${pad('  by method')}${parts.join(' · ')}`);
-  if (x.readBackTokens) lines.push(`${pad('  read back')}−${formatTokens(x.readBackTokens)} (the model re-read omitted output)`);
+  const parts = x.methods.map((m) => `${methodLabel(m.method, tx)} ${formatTokens(m.tokens)} (${m.count}×)`);
+  if (x.readBlocks) parts.push(tx('blockedReads', { tokens: formatTokens(x.blockedReadTokens), count: x.readBlocks }));
+  if (parts.length) lines.push(`${pad(tx('byMethod'))}${parts.join(' · ')}`);
+  if (x.readBackTokens) lines.push(`${pad(tx('readBack'))}${tx('readBackLine', { tokens: formatTokens(x.readBackTokens) })}`);
   const ev = topEvents(x, 2).map(
-    (e) => `${e.tool || 'Bash'} ${sizeChange(e.seenChars, e.sentChars)} via ${e.methods.join('+')}`
+    (e) => `${e.tool || 'Bash'} ${sizeChange(e.seenChars, e.sentChars, tx)} ${tx('via')} ${e.methods.join('+')}`
   );
-  if (ev.length) lines.push(`${pad('Biggest')}${ev.join('  |  ')}`);
-  lines.push(`${pad('Events')}${x.compressions} compressions · ${x.readBlocks} blocked reads · ${x.nudges} nudges · ${x.budgetWarns} budget warnings` +
-      (x.autoCompacts || x.autoCompactWarns ? ` · ${x.autoCompacts} auto-compacts · ${x.autoCompactWarns} context warnings` : ''));
+  if (ev.length) lines.push(`${pad(tx('biggest'))}${ev.join('  |  ')}`);
+  lines.push(`${pad(tx('events'))}${tx('eventsLine', { compressions: x.compressions, blocked: x.readBlocks, nudges: x.nudges, budget: x.budgetWarns })}` +
+      (x.autoCompacts || x.autoCompactWarns ? tx('eventsAuto', { compacts: x.autoCompacts, warns: x.autoCompactWarns }) : ''));
   return lines;
 }
 
-export function renderReport(s, { projectName = 'project' } = {}) {
+export function renderReport(s, { projectName = 'project', lang = 'en' } = {}) {
+  const tx = reportText(lang);
   return [
-    ...renderScope('Session', s.session),
+    ...renderScope(tx('session'), s.session, tx),
     '',
-    ...renderScope(`Project: ${projectName}`, s.project),
+    ...renderScope(tx('project', { name: projectName }), s.project, tx),
     '',
-    ...renderScope(`All projects (${s.global.sessions} sessions)`, s.global),
+    ...renderScope(tx('global', { sessions: s.global.sessions }), s.global, tx),
     '',
-    'Token figures are estimates (chars/4). Saved = net of what the model re-read from spill files.',
-    'Percent = saved / (saved + new input); new input = input + cache writes (cache reads excluded).',
+    tx('footerEstimates'),
+    tx('footerPercent'),
   ].join('\n');
 }

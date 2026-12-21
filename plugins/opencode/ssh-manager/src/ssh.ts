@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { t } from "./i18n.js";
 import ssh, { type Client, type ClientChannel, type ConnectConfig } from "ssh2";
 import type { Profile, Vault } from "./vault.ts";
 import { prepareSudo } from "./sudo.ts";
@@ -38,11 +39,11 @@ export async function verifyHost(
   const key = await probe(profile);
   if (profile.fingerprint === key) return profile;
   const warning = profile.fingerprint
-    ? `Host key changed! Previously: ${profile.fingerprint}\n`
+    ? t("hostKey.changed", { fingerprint: profile.fingerprint })
     : "";
   if (
     !(await confirm(
-      `${warning}${profile.host}:${profile.port}\n${key}\nCompare this fingerprint with a trusted source before signing in.`,
+      `${warning}${profile.host}:${profile.port}\n${key}\n${t("hostKey.compare")}`,
     ))
   )
     return;
