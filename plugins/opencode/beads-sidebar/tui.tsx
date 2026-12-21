@@ -1,7 +1,8 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
-import { activationTarget, enableBeads, loadBoard, loadDetails } from "./beads.js"
+import { activationTarget, enableBeads, loadBoard, loadDetails, stateLabel } from "./beads.js"
+import { t } from "./i18n.js"
 
 type BoardData = NonNullable<Awaited<ReturnType<typeof loadBoard>>>
 
@@ -33,9 +34,9 @@ export default Plugin.define({
           if (signal.aborted) return
           setBoard(next)
           setTarget(pending)
-          setError(pending?.existing ? "Mevcut .beads okunamadı" : "")
+          setError(pending?.existing ? t("ui.existingUnreadable") : "")
         } catch {
-          if (!signal.aborted) setError(enable ? "Beads etkinleştirilemedi" : "Beads verileri okunamadı")
+          if (!signal.aborted) setError(enable ? t("ui.enableFailed") : t("ui.loadFailed"))
         } finally {
           if (!signal.aborted) {
             setChecked(true)
@@ -57,7 +58,7 @@ export default Plugin.define({
         showing = true
         try {
           const message = await loadDetails(props.cwd, issue, controller.signal)
-            .catch(() => "Görev ayrıntıları alınamadı. Liste yenilendiğinde tekrar dene.")
+            .catch(() => t("ui.detailsFailed"))
           if (!controller.signal.aborted) await new Promise<void>(resolve => {
             context.ui.dialog.show(() => {
               const dimensions = useTerminalDimensions()
@@ -85,7 +86,7 @@ export default Plugin.define({
         const issue = await context.ui.dialog.select({
           title: "Beads",
           options: data.items.map(value => ({
-            title: `${value.mark} ${value.title}`, footer: `${value.category} · P${value.priority}`, value,
+            title: `${value.mark} ${value.title}`, footer: `${stateLabel(value.category)} · P${value.priority}`, value,
           })),
         })
         if (issue) await details(issue)
@@ -105,7 +106,7 @@ export default Plugin.define({
                 {board()?.projectName ?? target()?.name ?? props.cwd.split("/").filter(Boolean).pop()}
               </text>
               <Show when={enabling() || !checked()}>
-                <text fg={context.theme.text.muted}>{enabling() ? "Etkinleştiriliyor…" : "Kontrol ediliyor…"}</text>
+                <text fg={context.theme.text.muted}>{enabling() ? t("ui.enabling") : t("ui.checking")}</text>
               </Show>
               <Show when={checked() && !enabling()}>
                 <Show when={error()}>
@@ -113,11 +114,11 @@ export default Plugin.define({
                   <text fg="#60a5fa" onMouseDown={() => void refresh(!!target() && !target()?.existing)}>Tekrar dene</text>
                 </Show>
                 <Show when={!error() && !board()}>
-                  <Show when={target()} fallback={<text fg={context.theme.text.muted}>Proje dizini doğrulanamadı</text>}>
+                  <Show when={target()} fallback={<text fg={context.theme.text.muted}>{t("ui.projectUnverified")}</text>}>
                     <Show when={target()?.standalone}>
-                      <text fg={context.theme.text.muted} wrapMode="word">Bu klasörde Git deposu da oluşturulur.</text>
+                      <text fg={context.theme.text.muted} wrapMode="word">{t("ui.gitWillBeCreated")}</text>
                     </Show>
-                    <text fg="#60a5fa" onMouseDown={() => void refresh(true)}>+ Beads'i etkinleştir</text>
+                    <text fg="#60a5fa" onMouseDown={() => void refresh(true)}>{t("ui.enable")}</text>
                   </Show>
                 </Show>
               </Show>
@@ -132,10 +133,10 @@ export default Plugin.define({
                   {issue => <text height={1} truncate fg={issue.color ?? context.theme.text.base}
                     onMouseDown={() => void details(issue)}>{`${issue.mark} - ${issue.title}`}</text>}
                 </For>
-                <Show when={!data().items.length}><text>Görev yok</text></Show>
+                <Show when={!data().items.length}><text>{t("ui.noTasks")}</text></Show>
                 <Show when={data().items.length > data().preview.length}>
                   <text onMouseDown={() => void browse()}>
-                    {`Tüm görevler (${data().items.length}) için tıklayın ›`}
+                    {t("ui.allTasks", { count: data().items.length })}
                   </text>
                 </Show>
               </>

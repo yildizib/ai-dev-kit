@@ -24,7 +24,12 @@ This file changes over time. Keep it short and delete outdated information.
 
 ## Project memory
 
-Use Basic Memory (project `main`, folder `ai-dev-kit/`) for project notes and decisions, written in English. Check it before starting work.
+Use Basic Memory (project `main`, folder `Projects/yildizib/ai-dev-kit/`, the layout the project-memory sidebar reads) for project notes and decisions, written in English. Check it before starting work.
+
+## Working style
+
+- Do not use parallel agents or subagents. Work sequentially in the main session.
+- Keep personal paths and personal data out of every branch, doc and test fixture.
 
 ## Branches
 
