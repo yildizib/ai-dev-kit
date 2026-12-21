@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ai-dev-kit — the solo developer's toolbox for building with AI agents</title>
-  <meta name="description" content="Everything a solo developer needs to build products with AI agents, set up in one command: memory, code intelligence, task tracking, token savings and plugins for OpenCode, Claude Code and Codex.">
+  <meta name="description" content="Everything a solo developer needs to build products with AI agents, set up in one command: devkit installs memory, code intelligence, task tracking and token savings, and ten plugins for OpenCode and Claude Code put the panels and guards around them.">
   <link rel="stylesheet" href="style.css">
   <script defer src="script.js"></script>
 </head>
@@ -13,10 +13,9 @@
     <nav class="wrap nav" aria-label="Main">
       <a class="brand" href="#top">ai-dev-kit</a>
       <ul class="links">
-        <li><a href="#why" data-i18n="nav.why">Why</a></li>
-        <li><a href="#packs" data-i18n="nav.packs">Packs</a></li>
-        <li><a href="#usage" data-i18n="nav.usage">Usage</a></li>
+        <li><a href="#devkit" data-i18n="nav.devkit">devkit</a></li>
         <li><a href="#plugins" data-i18n="nav.plugins">Plugins</a></li>
+        <li><a href="#usage" data-i18n="nav.usage">Usage</a></li>
         <li><a href="https://github.com/yildizib/ai-dev-kit" rel="noopener">GitHub</a></li>
       </ul>
       <div class="lang" role="group" aria-label="Language">
@@ -28,15 +27,34 @@
 
   <main id="top">
     <section class="hero wrap">
-      <p class="badge" data-i18n="hero.badge">In development · macOS &amp; Linux</p>
-      <h1 data-i18n="hero.title">The solo developer's toolbox for building with AI agents.</h1>
-      <p class="lead" data-i18n="hero.lead">Memory, code intelligence, task tracking, token savings and the plugins around them: installed and wired into OpenCode, Claude Code and Codex with one command.</p>
-      <div class="cta">
-        <a class="btn primary" href="#usage" data-i18n="hero.cta1">How to use</a>
-        <a class="btn" href="https://github.com/yildizib/ai-dev-kit" rel="noopener" data-i18n="hero.cta2">View on GitHub</a>
+      <div class="hero-text">
+        <p class="badge" data-i18n="hero.badge">In development · macOS &amp; Linux</p>
+        <h1 data-i18n="hero.title">The solo developer's toolbox for building with AI agents.</h1>
+        <p class="lead" data-i18n="hero.lead">You are the whole team, and your AI agent is your colleague. ai-dev-kit gives that colleague a memory, a map of your code, a task board and a tight token budget, and gives you the panels to see it all. One command sets it up.</p>
+        <div class="cta">
+          <a class="btn primary" href="#devkit" data-i18n="hero.cta1">Meet devkit</a>
+          <a class="btn" href="#plugins" data-i18n="hero.cta2">Browse the plugins</a>
+          <a class="btn ghost" href="https://github.com/yildizib/ai-dev-kit" rel="noopener">GitHub</a>
+        </div>
       </div>
-      <pre class="code hero-code"><code>devkit install all --opencode --claude --codex
-devkit doctor --deep</code></pre>
+      <div class="terminal" aria-label="Example terminal session">
+        <div class="terminal-bar"><span></span><span></span><span></span></div>
+<pre class="terminal-body"><code><span class="prompt">$</span> devkit install all --opencode --claude
+<span class="ok">✓</span> basic-memory  <span class="dim">notes that persist</span>
+<span class="ok">✓</span> serena        <span class="dim">symbol-level navigation</span>
+<span class="ok">✓</span> ctx           <span class="dim">output stays out of chat</span>
+<span class="ok">✓</span> rtk           <span class="dim">condensed terminal output</span>
+<span class="ok">✓</span> beads         <span class="dim">tasks in the repo</span>
+<span class="prompt">$</span> devkit doctor --deep
+<span class="ok">All checks passed.</span></code></pre>
+      </div>
+    </section>
+
+    <section class="wrap stats" aria-label="At a glance">
+      <div class="stat"><strong>1</strong><span data-i18n="stats.cli">command-line installer</span></div>
+      <div class="stat"><strong>5</strong><span data-i18n="stats.packs">tool packs</span></div>
+      <div class="stat"><strong>10</strong><span data-i18n="stats.plugins">agent plugins</span></div>
+      <div class="stat"><strong>3</strong><span data-i18n="stats.agents">supported agents</span></div>
     </section>
 
     <section id="why" class="wrap section">
@@ -55,30 +73,165 @@ devkit doctor --deep</code></pre>
           <p data-i18n="why.c.text">Across machines and repos, a missing entry or a broken path only shows up when the agent misbehaves. devkit makes that visible.</p>
         </article>
       </div>
-      <p class="note" data-i18n="why.note">One idempotent, reversible command set: start fast, stay consistent. It backs up files before writing and only removes what it created.</p>
     </section>
 
-    <section id="packs" class="wrap section">
-      <h2 data-i18n="packs.title">Packs</h2>
-      <p class="sub" data-i18n="packs.sub">Each pack installs a tool and wires it into the agents you choose.</p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th data-i18n="packs.h.pack">Pack</th>
-              <th data-i18n="packs.h.what">What it gives your agent</th>
-              <th data-i18n="packs.h.scope">Default scope</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td><code>basic-memory</code></td><td data-i18n="packs.basic">Notes that persist across chats.</td><td data-i18n="scope.global">global</td></tr>
-            <tr><td><code>serena</code></td><td data-i18n="packs.serena">Symbol-level code navigation and editing.</td><td data-i18n="scope.project">project</td></tr>
-            <tr><td><code>ctx</code></td><td data-i18n="packs.ctx">Keeps large command output out of the conversation.</td><td data-i18n="scope.global">global</td></tr>
-            <tr><td><code>rtk</code></td><td data-i18n="packs.rtk">Condenses terminal output to save tokens.</td><td data-i18n="scope.global">global</td></tr>
-            <tr><td><code>beads</code></td><td data-i18n="packs.beads">Task tracking that lives in the repository.</td><td data-i18n="scope.project">project</td></tr>
-          </tbody>
-        </table>
+    <section id="devkit" class="wrap section">
+      <p class="eyebrow" data-i18n="devkit.eyebrow">Part one</p>
+      <h2>devkit</h2>
+      <p class="story" data-i18n="devkit.story">Working alone with an AI agent means assembling a toolbox: memory that survives between chats, code navigation that understands symbols, a task board, and ways to stop wasting tokens. Each piece installs differently, and each agent (OpenCode, Claude Code, Codex) wants it wired in its own way. devkit is the small shell program that does that assembly for you, and keeps it healthy afterwards. It needs only bash and jq.</p>
+
+      <h3 class="group-title" data-i18n="devkit.packsTitle">Five packs, each one a problem solved</h3>
+      <div class="grid packs">
+        <article class="card pack">
+          <header><h3><code>basic-memory</code></h3><span class="pill" data-i18n="scope.global">global</span></header>
+          <p data-i18n="packs.basic">Your agent forgets everything when a chat ends. Basic Memory keeps decisions, lessons and notes as plain Markdown that every future chat can read.</p>
+        </article>
+        <article class="card pack">
+          <header><h3><code>serena</code></h3><span class="pill" data-i18n="scope.project">project</span></header>
+          <p data-i18n="packs.serena">Reading whole files to change one function wastes tokens and attention. Serena lets the agent navigate by symbol: jump to a definition, find its references, edit just that body.</p>
+        </article>
+        <article class="card pack">
+          <header><h3><code>ctx</code></h3><span class="pill" data-i18n="scope.global">global</span></header>
+          <p data-i18n="packs.ctx">A test run or a log can dump thousands of lines into the conversation. ctx runs the work in a sandbox and returns only the answer; the rest stays searchable.</p>
+        </article>
+        <article class="card pack">
+          <header><h3><code>rtk</code></h3><span class="pill" data-i18n="scope.global">global</span></header>
+          <p data-i18n="packs.rtk">Everyday commands print far more than the model needs. rtk condenses the output of git, ls and friends before it reaches the agent, so the same work costs a fraction of the tokens.</p>
+        </article>
+        <article class="card pack">
+          <header><h3><code>beads</code></h3><span class="pill" data-i18n="scope.project">project</span></header>
+          <p data-i18n="packs.beads">A plan that lives only in a chat dies with it. Beads is a task tracker inside the repository, so any agent in any session can pick the work up where it stopped.</p>
+        </article>
       </div>
+
+      <h3 class="group-title" data-i18n="devkit.cmdTitle">Four commands, and they are careful</h3>
+      <div class="grid four">
+        <article class="card cmd">
+          <h3><code>install</code></h3>
+          <p data-i18n="devkit.install">Installs tools and wires them into the agents you pick, globally or per project.</p>
+        </article>
+        <article class="card cmd">
+          <h3><code>doctor</code></h3>
+          <p data-i18n="devkit.doctor">A read-only health check. Every problem it finds comes with the command that fixes it.</p>
+        </article>
+        <article class="card cmd">
+          <h3><code>uninstall</code></h3>
+          <p data-i18n="devkit.uninstall">Removes only what devkit created. Your own settings are never touched.</p>
+        </article>
+        <article class="card cmd">
+          <h3><code>list</code></h3>
+          <p data-i18n="devkit.list">Shows the available packs and what is installed where.</p>
+        </article>
+      </div>
+      <p class="note" data-i18n="devkit.careful">Every write is idempotent and backed up with a timestamp first. --dry-run prints the whole plan before anything happens. In a project, .gitignore is checked and paths that are already ignored or tracked are left alone.</p>
+    </section>
+
+    <section id="plugins" class="wrap section">
+      <p class="eyebrow" data-i18n="plugins.eyebrow">Part two</p>
+      <h2 data-i18n="plugins.title">Plugins</h2>
+      <p class="story" data-i18n="plugins.story">The tools work in the background. Plugins are what you actually see and feel while you build: panels beside the chat that show what your agents are doing, where the plan stands and what it costs, and guards that keep your secrets and your token budget safe. Ten plugins today, one folder per agent.</p>
+
+      <div class="filter" role="group" aria-label="Filter plugins by agent">
+        <button type="button" data-filter="all" aria-pressed="true"><span data-i18n="filter.all">All</span> <b>10</b></button>
+        <button type="button" data-filter="opencode" aria-pressed="false">OpenCode <b>7</b></button>
+        <button type="button" data-filter="claude" aria-pressed="false">Claude Code <b>3</b></button>
+        <button type="button" data-filter="codex" aria-pressed="false">Codex <b>0</b></button>
+      </div>
+
+      <div class="plugin-group" data-agent="opencode">
+        <h3 class="group-title"><span class="pill agent-opencode">OpenCode</span> <span data-i18n="g.agents.title">See what your agents are doing</span></h3>
+        <p class="group-sub" data-i18n="g.agents.sub">Delegating is only comfortable when you can look over the shoulder.</p>
+        <div class="plugin-grid">
+          <article class="plugin" id="plugin-agents-sidebar">
+            <header class="plugin-head"><h4><code>agents-sidebar</code></h4><span class="tag" data-i18n="p.agents.tag">Subagents</span></header>
+            <p class="plugin-story" data-i18n="p.agents.story">Hand a few tasks to subagents and it is easy to lose the thread: who is still working, who is stuck waiting for your approval, who quietly failed? This section lists every subagent of your project as it runs, with elapsed time and a clear state: running, waiting, finished, failed or stopped. Click one to follow its messages and tool calls live.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.agents.see">In the sidebar under "Agents", with the number of active and past ones.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/agents-sidebar" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+          <article class="plugin" id="plugin-worktree-sidebar">
+            <header class="plugin-head"><h4><code>worktree-sidebar</code></h4><span class="tag" data-i18n="p.worktree.tag">Git</span></header>
+            <p class="plugin-story" data-i18n="p.worktree.story">Git worktrees are how a solo developer works on several things at once, and how branches get forgotten. The sidebar lists every worktree of the repository with its branch, a marker for the current one and a short diff summary against its base. Open the built-in diff viewer to review local changes or commits against any branch, without leaving the agent.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.worktree.see">In the sidebar under "Working branches". Keys: 1, 2, 3 switch the view, b picks the base, f picks a file.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/worktree-sidebar" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+        </div>
+      </div>
+
+      <div class="plugin-group" data-agent="opencode">
+        <h3 class="group-title"><span class="pill agent-opencode">OpenCode</span> <span data-i18n="g.state.title">Keep the plan, the memory and the budget in sight</span></h3>
+        <p class="group-sub" data-i18n="g.state.sub">What is left to do, what you already decided, and what it all costs.</p>
+        <div class="plugin-grid">
+          <article class="plugin" id="plugin-beads-sidebar">
+            <header class="plugin-head"><h4><code>beads-sidebar</code></h4><span class="tag" data-i18n="p.beads.tag">Tasks</span></header>
+            <p class="plugin-story" data-i18n="p.beads.story">The face of the Beads pack: your task board, always next to the chat. Tasks are grouped by state (in progress, ready, waiting, blocked, failed, done, cancelled) and a click opens priority, type, assignee, what a task waits on, notes and the close reason. It only reads; you and your agent change tasks with bd. No Beads in the project yet? A button sets it up.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.beads.see">In the sidebar under "Beads". Needs the beads pack.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/beads-sidebar" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+          <article class="plugin" id="plugin-project-memory">
+            <header class="plugin-head"><h4><code>project-memory</code></h4><span class="tag" data-i18n="p.memory.tag">Memory</span></header>
+            <p class="plugin-story" data-i18n="p.memory.story">Notes from earlier chats only help if you can find them. This section gathers your Basic Memory vaults and the project's Serena memories, sorts them by project and by kind (decisions, lessons learned, technical notes, bugs and fixes) and lets you read, search or jump back into an earlier OpenCode session of the same project. Your active project comes first.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.memory.see">In the sidebar under your project's name.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/project-memory" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+          <article class="plugin" id="plugin-usage-sidebar">
+            <header class="plugin-head"><h4><code>usage-sidebar</code></h4><span class="tag" data-i18n="p.usage.tag">Quota</span></header>
+            <p class="plugin-story" data-i18n="p.usage.story">How much quota is left before the window resets? How many tokens did this session burn, and how many did rtk and ctx save? This panel answers with your ChatGPT / Codex and Claude quota (the 5-hour and weekly windows), the session's input, output and cache tokens, and a list of where the context is going, largest first. It signs in to nothing on its own and stores no token.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.usage.see">In the sidebar. Open sections refresh every minute.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/usage-sidebar" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+        </div>
+      </div>
+
+      <div class="plugin-group" data-agent="opencode">
+        <h3 class="group-title"><span class="pill agent-opencode">OpenCode</span> <span data-i18n="g.ssh.title">Reach your servers without handing over the keys</span></h3>
+        <p class="group-sub" data-i18n="g.ssh.sub">A solo developer is also the ops team.</p>
+        <div class="plugin-grid">
+          <article class="plugin" id="plugin-ssh-manager">
+            <header class="plugin-head"><h4><code>ssh-manager</code></h4><span class="tag" data-i18n="p.sshm.tag">Servers</span></header>
+            <p class="plugin-story" data-i18n="p.sshm.story">Saves your SSH servers so the AI can run a command or move a file on them ("On demo, show disk usage") while passwords and keys never enter the conversation. Profiles sit in an encrypted local vault whose key lives in your OS keyring. The AI gets six tools (list, connect, exec, upload, download, disconnect); each call asks for permission and names the server. The host fingerprint is checked on first login, and a changed key blocks the connection.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.sshm.see">The /ssh command in the TUI: add, test, edit, groups, sudo, key install.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/ssh-manager" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+          <article class="plugin" id="plugin-ssh-sidebar">
+            <header class="plugin-head"><h4><code>ssh-sidebar</code></h4><span class="tag" data-i18n="p.sshs.tag">Sidebar</span></header>
+            <p class="plugin-story" data-i18n="p.sshs.story">The display companion of ssh-manager. It lists your saved servers by number, alias and host, grouped as in the manager, so "connect to server 2" is always one glance away. A click shows port, user, authentication method and the SHA-256 host fingerprint. It never connects and never sees a password or key.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.sshs.see">In the sidebar under "SSH servers". Needs ssh-manager.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/opencode/ssh-sidebar" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+        </div>
+      </div>
+
+      <div class="plugin-group" data-agent="claude">
+        <h3 class="group-title"><span class="pill agent-claude">Claude Code</span> <span data-i18n="g.claude.title">Guards and a plan for Claude Code</span></h3>
+        <p class="group-sub" data-i18n="g.claude.sub">Keep secrets private, keep the plan honest, keep the budget under control.</p>
+        <div class="plugin-grid">
+          <article class="plugin" id="plugin-mask">
+            <header class="plugin-head"><h4><code>mask</code></h4><span class="tag" data-i18n="p.mask.tag">Privacy</span></header>
+            <p class="plugin-story" data-i18n="p.mask.story">Some data should never reach a model. mask masks secrets, e-mail, phone numbers, IBANs, cards, national and tax IDs, amounts and addresses, both in what you type and in what commands print: the model sees [MASKED:EMAIL] instead of the value. It denies Read, Edit and Write on .env files, private keys, credentials and kubeconfig, and scans documents (docx, xlsx, pptx, csv, PDF, images), asking before it sends one that holds sensitive data. A local Ollama model can optionally spot person names; without it the rules keep working.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.mask.see">Toasts when something is masked, a question before a sensitive file goes out, and the /mask pane for your own rules.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/claude/mask" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+          <article class="plugin" id="plugin-task-tracker">
+            <header class="plugin-head"><h4><code>task-tracker</code></h4><span class="tag" data-i18n="p.tracker.tag">Tasks</span></header>
+            <p class="plugin-story" data-i18n="p.tracker.story">After you and the AI agree on a plan, it records the plan as an epic with subtasks and keeps every status current while it works: created, in progress, blocked, completed or cancelled. Tasks carry notes, issue and PR links, labels, dates and a short history of who changed what, you or the AI. Everything is one JSON file in your project, with no account and no server.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.tracker.see">A live Tasks pane beside the chat, a footer button with done/total, and the /board command.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/claude/task-tracker" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+          <article class="plugin" id="plugin-token-saver">
+            <header class="plugin-head"><h4><code>token-saver</code></h4><span class="tag" data-i18n="p.saver.tag">Tokens</span></header>
+            <p class="plugin-story" data-i18n="p.saver.story">Conservative, recoverable token savings: whatever it trims stays on disk or is replaced by a clear pointer, so nothing the model might need is silently lost. It blocks a third identical read of an unchanged file, truncates huge command output, minifies large JSON, folds repetitive logs and summarizes test runs. It warns as the context fills and can compact between turns. It never summarizes with an LLM, fails open on any error, and one variable switches it all off.</p>
+            <p class="plugin-see"><strong data-i18n="plugins.see">Where you see it:</strong> <span data-i18n="p.saver.see">A Token Saver side panel (session, project, all projects) and the /token-saver usage report.</span></p>
+            <a class="plugin-src" href="https://github.com/yildizib/ai-dev-kit/tree/develop/plugins/claude/token-saver" rel="noopener" data-i18n="plugins.source">Source</a>
+          </article>
+        </div>
+      </div>
+
+      <div class="plugin-group codex-group" data-agent="codex">
+        <h3 class="group-title"><span class="pill">Codex</span> <span data-i18n="g.codex.title">Coming later</span></h3>
+        <p class="group-sub" data-i18n="g.codex.sub">The folder is reserved. devkit already installs the packs for Codex today.</p>
+      </div>
+
+      <p class="note" data-i18n="plugins.installNote">Installing plugins through devkit is planned. Until then, every plugin folder has a README with a short manual setup.</p>
     </section>
 
     <section id="usage" class="wrap section">
@@ -112,30 +265,7 @@ devkit doctor --project . --opencode --deep</code></pre>
           <p data-i18n="usage.s4t">Only entries created by devkit are removed. Your own settings stay untouched.</p>
         </div>
       </div>
-      <ul class="facts">
-        <li data-i18n="usage.f1">Without an agent flag, only the tool is installed.</li>
-        <li data-i18n="usage.f2">In project scope, .gitignore is checked first; paths already ignored or tracked are left alone.</li>
-        <li data-i18n="usage.f3">Every write is idempotent and backed up with a timestamp.</li>
-      </ul>
-    </section>
-
-    <section id="plugins" class="wrap section">
-      <h2 data-i18n="plugins.title">Plugins</h2>
-      <p class="sub" data-i18n="plugins.sub">Agent-specific plugins live next to devkit, one folder per agent.</p>
-      <div class="grid three">
-        <article class="card">
-          <h3>OpenCode</h3>
-          <p>ssh-manager, ssh-sidebar, usage-sidebar, agents-sidebar, worktree-sidebar, beads-sidebar, project-memory</p>
-        </article>
-        <article class="card">
-          <h3>Claude Code</h3>
-          <p>mask, task-tracker, token-saver</p>
-        </article>
-        <article class="card">
-          <h3>Codex</h3>
-          <p data-i18n="plugins.codex">Coming later.</p>
-        </article>
-      </div>
+      <p class="note" data-i18n="usage.f1">Without an agent flag, only the tool is installed.</p>
     </section>
 
     <section class="wrap sponsor-wrap" aria-labelledby="sponsor-title">
