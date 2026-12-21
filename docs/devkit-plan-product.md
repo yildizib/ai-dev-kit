@@ -173,7 +173,21 @@ Each pack reports its project artifacts through `pack_project_paths`, with an "i
 # <<< devkit (managed) <<<
 ```
 
-- Only the necessary sub-path is ignored, not the whole directory. Some directories are committed on purpose (`.beads/`, `.serena/project.yml`).
+- AI tool state is machine-local and is never committed. devkit adds these paths, per pack, when they are not already ignored:
+
+  | Pack / agent | Ignored paths |
+  |---|---|
+  | beads | `.beads/`, `.beads.gate.lock`, `.dolt/` |
+  | serena | `.serena/` |
+  | rtk | `.rtk/` |
+  | ctx | `.context-mode/` |
+  | basic-memory | `.basic-memory/` |
+  | Claude Code | `.claude/`, `CLAUDE.local.md` |
+  | OpenCode / Codex | `.opencode/`, `.codex/` |
+  | other agents | `.agents/`, `.cursor/`, `.windsurf/`, `.gemini/`, `.continue/`, `.aider*` |
+  | secrets | `.env`, `.env.*` (except `.env.example`) |
+
+- If one of these paths is already tracked by git, devkit does not touch history. It prints the `git rm -r --cached <path>` command to run.
 - Project-level agent configuration files (`opencode.json`, `.mcp.json`, `.claude/settings.json`) are not touched, only listed in the summary.
 
 ### B8. `doctor`
@@ -271,7 +285,7 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 | 1 | Copy the Claude plugins too, and shorten folder names? | Yes, yes. |
 | 2 | Install only the tool when no agent flag is given? | Yes. |
 | 3 | Are `beads` and `serena` project-scoped by default? | Yes. |
-| 4 | Commit `.beads/` and `.serena/project.yml`, ignore the cache? | Yes. |
+| 4 | Commit `.beads/` and `.serena/`? | Decided: no, all AI tool state is ignored. |
 | 5 | Should project config files (`opencode.json` etc.) go into git? | Leave alone, only list them. |
 | 6 | Is the `jq` dependency acceptable? | Yes. |
 | 7 | macOS only, or Linux too? | Decided: macOS and Linux from the start. |

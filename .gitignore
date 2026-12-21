@@ -1,11 +1,46 @@
-# Beads / Dolt files (added by bd init)
+# --- AI tool state (local to each machine, never commit) ---
+# Beads (bd) task database and locks
+.beads/
+.beads.gate.lock
 .dolt/
 *.db
 .beads-credential-key
-.beads/proxieddb/
 *.gate.lock*
+# Serena
+.serena/
+# RTK project filters and state
+.rtk/
+# Context Mode
+.context-mode/
+# Basic Memory
+.basic-memory/
+# Claude Code (local settings, task tracker data, agent worktrees)
+.claude/
+CLAUDE.local.md
+# OpenCode
+.opencode/
+# Codex
+.codex/
+# Other agent tools
+.agents/
+.aider*
+.continue/
+.cursor/
+.windsurf/
+.gemini/
+.cline*
+.roo/
+.kilocode/
+# Git worktrees created by agents
+.worktrees/
+.qa-worktrees/
 
-# Dependencies and build output
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Dependencies, build output, OS files ---
 node_modules/
 coverage/
 .DS_Store
