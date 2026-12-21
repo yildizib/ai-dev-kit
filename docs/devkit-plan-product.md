@@ -249,19 +249,38 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 - Tests: `shellcheck` clean, `--dry-run` and idempotency tests under `test/`, an install test in a temporary HOME.
 - Platform: macOS and Linux. Detect the OS with `uname`, prefer Homebrew (Linuxbrew on Linux) where it is already used, and keep OS-specific code in `lib/common.sh`. Avoid macOS-only tools (use POSIX-compatible `sed`, `date`, `stat` options). Test on both.
 
-### B12. Shared config: tool paths and language
+### B12. The devkit home: config, state and tool data
 
-`devkit install` writes `~/.config/devkit/config.json` (or `$XDG_CONFIG_HOME/devkit/config.json`) so plugins never hard-code paths:
+Everything devkit owns lives in `~/.devkit` (override with `DEVKIT_HOME`), created with mode 700:
 
-```json
-{ "lang": "en", "tools": { "bd": "/resolved/path/to/bd", "rtk": "/resolved/path/to/rtk" } }
+```
+~/.devkit/
+  config.json     language, recorded tool paths, data folders (read by the plugins)
+  state.json      every agent entry devkit wrote, so uninstall removes only those
+  backups/        timestamped copies of every file devkit changed
+  basic-memory/   Basic Memory config and database   (BASIC_MEMORY_CONFIG_DIR)
+  serena/         Serena global config and logs      (SERENA_HOME)
 ```
 
-- After installing a tool, devkit finds it with `command -v` and records the absolute path under `tools`. The file is local to the machine and never committed.
-- Plugins resolve a tool in this order: `DEVKIT_<TOOL>` environment variable, the recorded path, then `PATH`. If nothing is found they print a clear message such as "bd was not found. Run `devkit install beads`".
-- `lang` is set with `devkit install --lang en|tr`. Plugins pick the language in this order: `DEVKIT_LANG`, `lang` in this file, the system locale, then `en`. English and Turkish are shipped; a new language is one new locale file per plugin.
-- The mask mod runs in a sandbox without file or environment access, so devkit writes `lang` into its plugin option instead.
-- `doctor` checks that every recorded path still exists and is executable, and that `lang` is a supported value.
+`config.json` example: `{ "lang": "en", "tools": { "bd": "/resolved/path/to/bd" }, "data": { "basic-memory": "/home/me/.devkit/basic-memory" } }`.
+
+Where a tool lets us choose its data folder, devkit points it at `~/.devkit/<tool>` through the `env` of the MCP entry it writes. Not every tool can be moved:
+
+| Pack | Relocatable data | How | Notes |
+|---|---|---|---|
+| basic-memory | yes | `BASIC_MEMORY_CONFIG_DIR` | config and database; your notes folders are separate and stay where they are |
+| serena | yes | `SERENA_HOME` | per-project `.serena/` stays in the project (git-ignored) |
+| ctx | no | none | Context Mode's own `setup` writes the agent config, so devkit delegates to it; data stays in `~/.context-mode` |
+| rtk | no | none | tool only; data stays in its standard folder |
+| beads | no | none | the database is per project in `.beads/` (git-ignored) |
+
+**Existing data is never moved silently.** If the tool already has data in its old folder (for example `~/.basic-memory`), devkit keeps using it and says so. `devkit install <pack> --migrate` copies it into `~/.devkit/<tool>`; the original stays in place.
+
+Rules shared with the plugins:
+- After installing a tool, devkit records its absolute path under `tools`. Plugins resolve a tool in this order: `DEVKIT_<TOOL>` environment variable, the recorded path, `PATH`. If nothing is found they say "run `devkit install <pack>`".
+- `lang` is set with `devkit install --lang en|tr`. Plugins pick the language in this order: `DEVKIT_LANG`, `lang` in `config.json`, the system locale, then `en`. The mask mod runs in a sandbox without file or environment access, so its language is a plugin option.
+- Older plugin versions read `~/.config/devkit/config.json`; plugins still fall back to it when `~/.devkit/config.json` does not exist.
+- `doctor` checks that every recorded path exists and is executable, and that the data folders exist.
 - Each plugin keeps its own copy of `devkit-env.js` and `i18n.js`. `scripts/check-i18n.mjs` verifies that the copies are identical and that the `en` and `tr` locale files have the same keys.
 
 ### B13. Implementation order

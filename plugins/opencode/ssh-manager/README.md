@@ -43,7 +43,7 @@ Limits: output is capped at 64 KiB, commands time out after 120 s, idle connecti
 
 ## Settings
 
-- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.config/devkit/config.json`. Messages sent to the AI (tool results and errors) stay English.
+- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.devkit/config.json`. Messages sent to the AI (tool results and errors) stay English.
 - Vault file: `~/.local/share/opencode-ssh-manager/vault.enc` (AES-256-GCM). It protects data at rest, not against other processes running as your user.
 
 ## Develop

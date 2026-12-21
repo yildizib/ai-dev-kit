@@ -29,7 +29,7 @@ In the diff viewer: `1` local changes, `2` commits, `3` all; `b` choose the base
 ## Settings
 
 - **Tools:** `git` is found through `PATH` (or `DEVKIT_GIT`).
-- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.config/devkit/config.json`.
+- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.devkit/config.json`.
 
 ## Develop
 

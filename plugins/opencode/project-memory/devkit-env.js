@@ -13,18 +13,30 @@ export class ToolNotFoundError extends Error {
   }
 }
 
-function configPath(env) {
-  return join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "devkit", "config.json")
+/** Where devkit keeps its files: $DEVKIT_HOME, default ~/.devkit. */
+export function devkitHome(env = process.env) {
+  return env.DEVKIT_HOME || join(homedir(), ".devkit")
 }
 
-/** Reads ~/.config/devkit/config.json written by `devkit install`. Missing or invalid file means no config. */
+// The legacy location is read only when the main one does not exist.
+function configPaths(env) {
+  return [
+    join(devkitHome(env), "config.json"),
+    join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "devkit", "config.json"),
+  ]
+}
+
+/** Reads <devkit home>/config.json written by `devkit install`. Missing or invalid file means no config. */
 export function readConfig(env = process.env) {
-  try {
-    const config = JSON.parse(readFileSync(configPath(env), "utf8"))
-    return config && typeof config === "object" ? config : {}
-  } catch {
-    return {}
+  for (const path of configPaths(env)) {
+    try {
+      const config = JSON.parse(readFileSync(path, "utf8"))
+      if (config && typeof config === "object") return config
+    } catch {
+      // try the next location
+    }
   }
+  return {}
 }
 
 function isExecutable(path) {

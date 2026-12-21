@@ -28,4 +28,4 @@ Keep notes where Basic Memory expects them, for example `Projects/<owner>/<proje
 
 ## Settings
 
-**Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.config/devkit/config.json`. Note kinds are detected from English and Turkish keywords in title, path and tags.
+**Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.devkit/config.json`. Note kinds are detected from English and Turkish keywords in title, path and tags.

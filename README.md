@@ -53,4 +53,4 @@ Without an agent flag, only the tool is installed. In project scope, `.gitignore
 
 ## Status
 
-In development. Supports macOS and Linux. Details: [docs/devkit-plan-product.md](docs/devkit-plan-product.md). Landing page: https://ibrahimyildiz.dev/ai-dev-kit/
+In development. `devkit` works for the five packs (see [devkit/README.md](devkit/README.md)); plugins are copied but not yet installed by devkit. Supports macOS and Linux. Details: [docs/devkit-plan-product.md](docs/devkit-plan-product.md). Landing page: https://ibrahimyildiz.dev/ai-dev-kit/

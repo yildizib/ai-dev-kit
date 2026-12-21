@@ -34,7 +34,7 @@ Add servers with `/ssh add` and select one with `/ssh 2`. Clicking a row only op
 
 ## Settings
 
-**Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.config/devkit/config.json`.
+**Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.devkit/config.json`.
 
 ## Develop
 

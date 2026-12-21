@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { detectLang, readConfig, resolveTool, ToolNotFoundError } from "./devkit-env.js"
+import { detectLang, devkitHome, readConfig, resolveTool, ToolNotFoundError } from "./devkit-env.js"
 
 function sandbox() {
   const root = mkdtempSync(join(tmpdir(), "devkit-env-"))
@@ -75,12 +75,29 @@ test("detectLang order: DEVKIT_LANG, config, system locale, en", () => {
 test("readConfig returns an empty object for a missing or invalid file", () => {
   const box = sandbox()
   try {
-    assert.deepEqual(readConfig({ XDG_CONFIG_HOME: box.root }), {})
+    assert.deepEqual(readConfig({ DEVKIT_HOME: join(box.root, "none"), XDG_CONFIG_HOME: box.root }), {})
     mkdirSync(join(box.root, "devkit"))
     writeFileSync(join(box.root, "devkit", "config.json"), "{ not json")
-    assert.deepEqual(readConfig({ XDG_CONFIG_HOME: box.root }), {})
+    assert.deepEqual(readConfig({ DEVKIT_HOME: join(box.root, "none"), XDG_CONFIG_HOME: box.root }), {})
     writeFileSync(join(box.root, "devkit", "config.json"), JSON.stringify({ lang: "tr", tools: { bd: "/x/bd" } }))
-    assert.deepEqual(readConfig({ XDG_CONFIG_HOME: box.root }), { lang: "tr", tools: { bd: "/x/bd" } })
+    assert.deepEqual(readConfig({ DEVKIT_HOME: join(box.root, "none"), XDG_CONFIG_HOME: box.root }), { lang: "tr", tools: { bd: "/x/bd" } })
+  } finally {
+    box.done()
+  }
+})
+
+test("readConfig prefers <devkit home>/config.json and falls back to the legacy location", () => {
+  const box = sandbox()
+  try {
+    const home = join(box.root, "home")
+    mkdirSync(home)
+    mkdirSync(join(box.root, "devkit"))
+    writeFileSync(join(box.root, "devkit", "config.json"), JSON.stringify({ lang: "en" }))
+    const env = { DEVKIT_HOME: home, XDG_CONFIG_HOME: box.root }
+    assert.deepEqual(readConfig(env), { lang: "en" })
+    writeFileSync(join(home, "config.json"), JSON.stringify({ lang: "tr", tools: { bd: "/x/bd" } }))
+    assert.deepEqual(readConfig(env), { lang: "tr", tools: { bd: "/x/bd" } })
+    assert.equal(devkitHome({ DEVKIT_HOME: "/custom" }), "/custom")
   } finally {
     box.done()
   }

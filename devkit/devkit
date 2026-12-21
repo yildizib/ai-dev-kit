@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# devkit: installs, configures and checks the tools your AI coding agents rely on.
+set -euo pipefail
+
+# Resolve the real location of this script, following symlinks (bash 3.2 has no readlink -f).
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  case "$src" in /*) ;; *) src="$dir/$src" ;; esac
+done
+DEVKIT_ROOT="$(cd -P "$(dirname "$src")" && pwd)"
+export DEVKIT_ROOT
+DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
+
+# shellcheck source=lib/common.sh
+. "$DEVKIT_ROOT/lib/common.sh"
+# shellcheck source=lib/config.sh
+. "$DEVKIT_ROOT/lib/config.sh"
+# shellcheck source=lib/agents.sh
+. "$DEVKIT_ROOT/lib/agents.sh"
+# shellcheck source=lib/gitignore.sh
+. "$DEVKIT_ROOT/lib/gitignore.sh"
+# shellcheck source=lib/packs.sh
+. "$DEVKIT_ROOT/lib/packs.sh"
+# shellcheck source=lib/commands.sh
+. "$DEVKIT_ROOT/lib/commands.sh"
+
+usage() {
+  cat <<EOF
+devkit $DEVKIT_VERSION
+
+Usage:
+  devkit install   <pack>... | all  [flags]
+  devkit uninstall <pack>... | all  [flags]
+  devkit doctor    [<pack>...]      [flags]
+  devkit list      [--json]
+
+Packs: $PACKS
+
+Where to configure:
+  --opencode --claude --codex   agents to write MCP entries for (none: install the tool only)
+  --global                      user-level agent config
+  --project <path>              that project's agent config; also git-ignores AI tool state
+                                (a pack name is required with --project)
+Other flags:
+  --dry-run     print what would happen, change nothing
+  --yes, -y     do not ask
+  --force       replace an MCP entry that devkit did not write
+  --migrate     copy existing tool data into ~/.devkit (originals stay)
+  --keep-tool   uninstall: remove the agent config only
+  --lang en|tr  language for devkit's plugins
+  --deep        doctor: also start the tools
+  --json        doctor, list: machine-readable output
+
+Data lives in \${DEVKIT_HOME:-~/.devkit}: config.json, state.json and one folder per tool.
+EOF
+}
+
+main() {
+  [ $# -gt 0 ] || { usage; exit 0; }
+  local command="$1"
+  shift
+  case "$command" in
+    -h | --help | help) usage; exit 0 ;;
+    -v | --version | version) echo "devkit $DEVKIT_VERSION"; exit 0 ;;
+    install | uninstall | doctor | list) ;;
+    *) die "unknown command: $command (try: devkit help)" ;;
+  esac
+
+  AGENTS=""; GLOBAL=0; PROJECT=""; DEEP=0; FORCE=0; KEEP_TOOL=0; MIGRATE=0; LANG_OPT=""
+  local requested="" all=0 arg
+  while [ $# -gt 0 ]; do
+    arg="$1"
+    case "$arg" in
+      --opencode) AGENTS="$AGENTS opencode" ;;
+      --claude) AGENTS="$AGENTS claude" ;;
+      --codex) AGENTS="$AGENTS codex" ;;
+      --global) GLOBAL=1 ;;
+      --project) shift; [ $# -gt 0 ] || die "--project needs a path"; PROJECT="$1" ;;
+      --project=*) PROJECT="${arg#--project=}" ;;
+      --dry-run) DRY_RUN=1 ;;
+      --yes | -y) YES=1 ;;
+      --force) FORCE=1 ;;
+      --migrate) MIGRATE=1 ;;
+      --keep-tool) KEEP_TOOL=1 ;;
+      --deep) DEEP=1 ;;
+      --json) JSON_OUT=1 ;;
+      --lang) shift; [ $# -gt 0 ] || die "--lang needs en or tr"; LANG_OPT="$1" ;;
+      --lang=*) LANG_OPT="${arg#--lang=}" ;;
+      -h | --help) usage; exit 0 ;;
+      all) all=1 ;;
+      -*) die "unknown flag: $arg" ;;
+      *) pack_valid "$arg" || die "unknown pack: $arg (packs: $PACKS)"; requested="$requested $arg" ;;
+    esac
+    shift
+  done
+  AGENTS="${AGENTS# }"
+  case "${LANG_OPT:-en}" in en | tr) ;; *) die "--lang supports en or tr" ;; esac
+
+  if [ -n "$PROJECT" ]; then
+    [ -d "$PROJECT" ] || die "project folder not found: $PROJECT"
+    PROJECT="$(cd "$PROJECT" && pwd -P)"
+    [ "$all" = "0" ] || die "--project needs explicit pack names, not 'all'"
+    [ -n "$requested" ] || die "--project needs at least one pack name"
+  fi
+  if [ "$all" = "1" ]; then SELECTED="$PACKS"; else SELECTED="${requested# }"; fi
+  case "$command" in
+    install | uninstall) [ -n "$SELECTED" ] || die "$command needs a pack name or 'all'" ;;
+    doctor | list) [ -n "$SELECTED" ] || SELECTED="$PACKS" ;;
+  esac
+
+  local rc=0
+  case "$command" in
+    install) cmd_install || rc=$? ;;
+    uninstall) cmd_uninstall || rc=$? ;;
+    doctor) cmd_doctor || rc=$? ;;
+    list) cmd_list || rc=$? ;;
+  esac
+  exit "$rc"
+}
+
+main "$@"

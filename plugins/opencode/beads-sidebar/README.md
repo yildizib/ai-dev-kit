@@ -30,8 +30,8 @@ Open a project that uses Beads and the board appears. Create and update tasks wi
 
 ## Settings
 
-- **Tools:** `bd` is found through devkit's recorded path (`~/.config/devkit/config.json`), `DEVKIT_BD`, then `PATH`. If it is missing the panel says to run `devkit install beads`.
-- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.config/devkit/config.json`.
+- **Tools:** `bd` is found through devkit's recorded path (`~/.devkit/config.json`), `DEVKIT_BD`, then `PATH`. If it is missing the panel says to run `devkit install beads`.
+- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.devkit/config.json`.
 - `.beads/` is local state; keep it out of git.
 
 ## Develop

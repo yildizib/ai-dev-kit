@@ -37,8 +37,9 @@ Use Basic Memory (project `main`, folder `Projects/yildizib/ai-dev-kit/`, the la
 
 ## Checks
 
-- `shellcheck` must be clean.
-- Tests in `devkit/test/` run against a temporary HOME and never write to the real user configuration.
+- `shellcheck -x` must be clean for `devkit/devkit`, `devkit/lib/*.sh`, `devkit/packs/*.sh` and `devkit/test/run.sh`.
+- `bash devkit/test/run.sh` and `node scripts/check-i18n.mjs` must pass.
+- Tests in `devkit/test/` run against a temporary HOME with fake tools and never write to the real user configuration.
 - After a change, run `devkit doctor` and `--dry-run` for the affected pack.
 
 ## Language

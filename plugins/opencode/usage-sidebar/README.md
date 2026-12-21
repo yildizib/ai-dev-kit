@@ -38,8 +38,8 @@ Just open the sidebar. Optional Claude fallback: run `node /path/to/usage-sideba
 
 ## Settings
 
-- **Tools:** `git`, `rtk`, `sqlite3` and `claude` are found through devkit's recorded paths (`~/.config/devkit/config.json`), a `DEVKIT_<TOOL>` variable such as `DEVKIT_RTK`, then `PATH`.
-- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.config/devkit/config.json`.
+- **Tools:** `git`, `rtk`, `sqlite3` and `claude` are found through devkit's recorded paths (`~/.devkit/config.json`), a `DEVKIT_<TOOL>` variable such as `DEVKIT_RTK`, then `PATH`.
+- **Language:** English by default, Turkish included. Set `DEVKIT_LANG=tr` or `"lang": "tr"` in `~/.devkit/config.json`.
 - Estimates are rough (4 bytes ≈ 1 token) and the two tools' measurements can overlap. Missing data shows `—`.
 
 ## Develop
