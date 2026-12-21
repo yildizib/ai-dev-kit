@@ -1,9 +1,20 @@
 # ai-dev-kit
 
-A personal development kit for AI coding agents (OpenCode, Claude Code, Codex). It has two parts:
+**Everything a solo developer needs to build products with AI agents, set up in one command.**
 
-- **`devkit`**: a shell CLI that installs, configures and checks the tools agents rely on (basic-memory, serena, ctx, rtk, beads).
-- **`plugins/`**: agent-specific plugins (`opencode/`, `claude/`, `codex/`).
+Building alone with an AI coding agent means assembling a toolbox: memory that survives between chats, code navigation that understands symbols, task tracking, token savings, and the plugins that make it all pleasant to use. Each piece installs differently and wires into each agent differently. ai-dev-kit does that work for you, and keeps it healthy afterwards.
+
+It has two parts:
+
+- **`devkit`**: a plain-shell CLI that installs, configures and checks the tools (basic-memory, serena, ctx, rtk, beads) for OpenCode, Claude Code and Codex.
+- **`plugins/`**: ready-made agent plugins, one folder per agent (`opencode/`, `claude/`, `codex/`).
+
+## Why
+
+- **Start fast.** One command takes a fresh machine or a new project to a working agent setup.
+- **Stay consistent.** The same toolbox across every agent and every repo, without copy-pasting config.
+- **Stay safe.** Every write is idempotent and backed up. Uninstall removes only what devkit created. `--dry-run` shows the plan first.
+- **Know it works.** `devkit doctor` tells you what is broken and which command fixes it.
 
 ## devkit
 
@@ -14,19 +25,25 @@ devkit doctor    [<pack>...]       [--deep] [--json]
 devkit list
 ```
 
-Examples:
-
 ```
-devkit install all --opencode --claude --codex
-devkit install beads serena --project . --opencode
-devkit doctor --deep
+devkit install all --opencode --claude --codex      # the whole toolbox, every agent
+devkit install beads serena --project . --opencode  # per-project tools
+devkit doctor --deep                                # health check
 ```
 
-Without an agent flag, only the tool is installed. `--dry-run` shows what would happen without writing anything. In project scope, `.gitignore` is checked first: required paths are added, and paths that are already ignored are left alone.
+Without an agent flag, only the tool is installed. In project scope, `.gitignore` is checked first: needed paths are added, and paths that are already ignored are left alone.
 
-Packs: `basic-memory`, `serena`, `ctx`, `rtk`, `beads`.
+## Packs
 
-## plugins
+| Pack | What it gives your agent |
+|---|---|
+| `basic-memory` | Notes that persist across chats |
+| `serena` | Symbol-level code navigation and editing |
+| `ctx` | Keeps large command output out of the conversation |
+| `rtk` | Condenses terminal output to save tokens |
+| `beads` | Task tracking that lives in the repository |
+
+## Plugins
 
 | Folder | Contents |
 |---|---|
@@ -36,4 +53,4 @@ Packs: `basic-memory`, `serena`, `ctx`, `rtk`, `beads`.
 
 ## Status
 
-In design. Details: [docs/devkit-plan-product.md](docs/devkit-plan-product.md). Platform: macOS.
+In design, macOS first. Details: [docs/devkit-plan-product.md](docs/devkit-plan-product.md). Landing page: https://ibrahimyildiz.dev/ai-dev-kit/
