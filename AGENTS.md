@@ -29,7 +29,7 @@ This file changes over time. Keep it short and delete outdated information.
 
 ## Language
 
-All project content is written in English: code, comments, docs, README, CLI output and messages, commit messages, and the landing page default. The landing page may offer a Turkish translation (EN is the default). Chat with the maintainer can be in Turkish.
+All project content is written in English: code, comments, docs, README, CLI output and messages, commit messages, and the landing page default. The landing page may offer a Turkish translation (EN is the default). Chat with the maintainer can be in Turkish, but everything you write down is English: notes, memory entries, records, issues, PR descriptions and commit messages.
 
 ## Open work
 
