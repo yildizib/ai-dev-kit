@@ -46,7 +46,7 @@ Clear the **Local Ollama model** option to drop the name detection and keep the 
 |---|---|
 | Your prompt (`prompt.submit`) | Sensitive values are replaced with `[MASKED:TYPE]` before the message reaches the model. A short toast tells you something was masked. Slash commands are left alone. |
 | `Bash` output (`tool.call`) | stdout and stderr are masked the same way. |
-| `Read` / `Edit` / `Write` | Denied for dotenv files, SSH private keys, `*.pem`, `*.p12`, `credentials.json`, `.npmrc`, `.netrc`. |
+| `Read` / `Edit` / `Write` | Denied (case-insensitive) for dotenv files, SSH private keys, `*.pem`, `*.p12`, `*.pfx`, `*.key`, `*.p8`, `*.jks`, `credentials`, `.npmrc`, `.netrc`, `.pgpass`, `.git-credentials`, `kubeconfig`. |
 | `Bash` commands | Denied if they mention a dotenv file or an SSH private key (even inside a heredoc or an echo). |
 
 ### What gets masked
@@ -104,8 +104,8 @@ When a prompt carries a `.docx`, `.xlsx`, `.xlsm`, `.pptx`, `.csv`, `.txt`, `.pd
 
 What you can choose:
 
-- **A path** to a text-based file (`@/path/rapor.xlsx`, a PDF, or a `Read` of it): *Maskeli gönder* (the model gets only the masked text of the file; a later `Read` of it is answered with the masked text too), *Olduğu gibi gönder*, or *Vazgeç*.
-- **A picture, or anything dropped into the chat as an attachment:** its bytes cannot be rewritten, so the choice is *Gönder* as is or *Vazgeç*. To send a document masked, reference it by path instead.
+- **A path** to a text-based file (`@/path/report.xlsx`, a PDF, or a `Read` of it): *Mask and send* (the model gets only the masked text of the file; a later `Read` of it is answered with the masked text too), *Send as is*, or *Cancel*.
+- **A picture, or anything dropped into the chat as an attachment:** its bytes cannot be rewritten, so the choice is *Send* as is or *Cancel*. To send a document masked, reference it by path instead.
 
 Dismissing the dialog cancels. Each file is asked once per session. Reading a picture takes about a second or two.
 
@@ -115,6 +115,8 @@ Checked end to end with real files (a Word file made by `textutil`, a minimal Ex
 
 Rules cannot know that "kemal aksoy" is a person. With a small **local** model in [Ollama](https://ollama.com), the mod also masks person names (`[MASKED:PERSON]`) in your prompts, shell output and scanned files. Nothing leaves your computer: the mod only talks to `127.0.0.1:11434`.
 
+If Ollama is not running, or the model is not installed, the mod warns you once at session start and keeps masking with its built-in rules (emails, keys, IDs, cards and so on); only person names are not detected. Images cannot be read without the model, so they pass unchecked and the mod says so.
+
 Setup: run `./install.sh` (see Quick start), or do it by hand: have Ollama running with a model pulled (tested with `gemma4:e2b`) and set the plugin option **Local Ollama model** to its name. Empty means off.
 
 - **Cloud models are refused.** A name ending in `:cloud` or `-cloud` would send your text to a remote service, so the mod ignores it and shows a toast.
@@ -123,6 +125,10 @@ Setup: run `./install.sh` (see Quick start), or do it by hand: have Ollama runni
 - **Pictures:** the same model reads text off screenshots and photos (it has a vision mode), so sensitive text inside a picture triggers the question too.
 - **Size limits:** the first 9,000 characters of a prompt or shell output (3,000 per call) and the first 30,000 of a file go through the model; the rules always cover everything.
 - If Ollama does not answer, only the rules apply and one toast says so, so a name may pass in that case.
+
+## Language
+
+Messages, questions and the model's instructions are English by default. Set the plugin option **Language** to `tr` for Turkish. The built-in detection rules understand both English and Turkish keywords whichever language you pick.
 
 ## Limitations
 

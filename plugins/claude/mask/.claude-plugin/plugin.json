@@ -20,6 +20,12 @@
       "title": "Extra rules for the model (optional)",
       "description": "Plain-language hints added to the model's instructions, e.g. 'Müşterilerimiz: Atlas Lojistik, Demir Çelik. Kod adları: Phoenix.' Longer instructions and examples go in llm/skill.md.",
       "default": ""
+    },
+    "lang": {
+      "type": "string",
+      "title": "Language",
+      "description": "Language of messages and prompts: en or tr. Default: en.",
+      "default": "en"
     }
   },
   "types": "./types/index.d.ts",
