@@ -33,7 +33,7 @@ Use Basic Memory (project `main`, folder `Projects/yildizib/ai-dev-kit/`, the la
 
 ## Branches
 
-`develop` is the default branch and the working branch. `main` holds releases. `gh-pages` holds only the landing page (EN default, TR translation) and nothing else.
+`develop` is the default branch and the working branch. `main` holds releases only: it changes by merging `develop` at release time, never by direct commits or ad-hoc merges. `gh-pages` holds only the landing page (EN default, TR translation) and nothing else.
 
 ## Checks
 
