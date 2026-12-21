@@ -1,6 +1,7 @@
 import { readFile, readdir, realpath, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
+import { lang, t } from "./i18n.js"
 
 export function fold(value) {
   return value.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replaceAll("ı", "i")
@@ -47,10 +48,10 @@ export async function workspace(directory) {
 
 function category(title, path, tags) {
   const hint = fold(`${title} ${path} ${tags}`)
-  if (/hata|cozum|troubleshoot|bug|fix|incident/.test(hint)) return "Hatalar ve çözümler"
-  if (/karar|decision|policy|tercih|ilke|yetki|secim|kural/.test(hint)) return "Kararlar"
-  if (/ogren|learn|lesson|retrospect/.test(hint)) return "Öğrenilenler"
-  return "Teknik notlar"
+  if (/hata|cozum|troubleshoot|bug|fix|incident/.test(hint)) return "troubleshooting"
+  if (/karar|decision|policy|tercih|ilke|yetki|secim|kural/.test(hint)) return "decisions"
+  if (/ogren|learn|lesson|retrospect/.test(hint)) return "learned"
+  return "technical"
 }
 
 function parseNote(text, path, source, project, updated) {
@@ -69,7 +70,7 @@ async function scan(folder, visit, errors, prefix = "") {
   try {
     entries = await readdir(folder, { withFileTypes: true })
   } catch (error) {
-    if (error.code !== "ENOENT") errors.add("Klasör okunamadı")
+    if (error.code !== "ENOENT") errors.add(t("error.folderUnreadable"))
     return
   }
   for (const entry of entries) {
@@ -81,12 +82,12 @@ async function scan(folder, visit, errors, prefix = "") {
       try {
         const info = await stat(file)
         if (info.size > 4 * 1024 * 1024) {
-          errors.add("4 MB üzeri not atlandı")
+          errors.add(t("error.noteTooLarge"))
           continue
         }
         visit(path, await readFile(file, "utf8"), info.mtimeMs)
       } catch {
-        errors.add("Bazı notlar okunamadı")
+        errors.add(t("error.notesUnreadable"))
       }
     }
   }
@@ -96,7 +97,7 @@ export async function loadMemory(directory, home = homedir()) {
   const project = await workspace(directory)
   const aliases = new Set([project.name, project.alias, basename(project.root)].filter(Boolean).map(key))
   const active = { name: project.name, items: [] }
-  const general = { name: "Genel Hafıza", items: [] }
+  const general = { name: t("memory.general"), items: [] }
   const others = new Map()
   const errors = new Set()
   const add = (group, path, text, source, updated) =>
@@ -120,7 +121,7 @@ export async function loadMemory(directory, home = homedir()) {
     const config = await optional(join(home, ".basic-memory", "config.json"))
     vaults = config ? JSON.parse(config).projects ?? {} : { main: join(home, "basic-memory") }
   } catch {
-    errors.add("Basic Memory ayarları okunamadı")
+    errors.add(t("error.settingsUnreadable"))
   }
   for (const [name, entry] of Object.entries(vaults)) {
     const path = typeof entry === "string" ? entry : entry?.local_sync_path || entry?.path
@@ -132,8 +133,8 @@ export async function loadMemory(directory, home = homedir()) {
     await scan(join(root, ".serena", "memories"), (file, text, time) =>
       add(active, file, text, "Serena", time), errors)
   }
-  const groups = [active, general, ...[...others.values()].sort((a, b) => a.name.localeCompare(b.name, "tr"))]
+  const groups = [active, general, ...[...others.values()].sort((a, b) => a.name.localeCompare(b.name, lang))]
     .filter(group => group === active || group.items.length)
-  for (const group of groups) group.items.sort((a, b) => b.updated - a.updated || a.title.localeCompare(b.title, "tr"))
+  for (const group of groups) group.items.sort((a, b) => b.updated - a.updated || a.title.localeCompare(b.title, lang))
   return { groups, errors: [...errors], project }
 }

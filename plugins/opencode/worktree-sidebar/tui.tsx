@@ -2,6 +2,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { createSignal, For, onCleanup, Show } from "solid-js"
 import { DiffView, diffRoute, type DiffMode } from "./diff-view"
 import { loadDiffSummary } from "./git-diff.js"
+import { t } from "./i18n.js"
 import { loadWorktrees } from "./worktrees.js"
 
 export default Plugin.define({
@@ -87,9 +88,9 @@ export default Plugin.define({
 
       const Row = (props: { row: WorktreeRow; all?: boolean }) => <box flexShrink={0}>
         <text fg={props.row.current ? "#4ade80" : text.base} height={1} truncate>
-          {`${props.row.current ? "●" : "○"} ${props.row.branch ?? "Ayrık HEAD"}`}
+          {`${props.row.current ? "●" : "○"} ${props.row.branch ?? t("tree.detachedHead")}`}
         </text>
-        <text fg={text.muted} height={1} truncate>{`  ${props.row.name}${props.row.current ? " · geçerli" : ""}`}</text>
+        <text fg={text.muted} height={1} truncate>{`  ${props.row.name}${props.row.current ? t("tree.current") : ""}`}</text>
         <Show when={props.row.branchSummary}>{summary =>
           <text fg="#60a5fa" height={1} truncate selectable={false} onMouseUp={event => {
             if (event.button !== 0) return
@@ -109,7 +110,7 @@ export default Plugin.define({
           </text>}
         </Show>
         <Show when={!props.row.summary}>
-          <text fg={text.muted} height={1} truncate>  Diff bilgisi alınamadı</text>
+          <text fg={text.muted} height={1} truncate>{t("tree.diffFailed")}</text>
         </Show>
         <Show when={props.row.details}>{details => <>
           <text fg={text.muted} height={1} truncate>{`  ${details().id} · ${details().title}`}</text>
@@ -120,7 +121,7 @@ export default Plugin.define({
       </box>
       function browse() {
         ui.dialog.show(() => <box paddingX={1}>
-          <text fg={text.base}><b>Çalışma dalları</b></text>
+          <text fg={text.base}><b>{t("tree.title")}</b></text>
           <scrollbox height={Math.max(1, context.renderer.height - 6)} focused>
             <For each={rows()}>{row => <Row row={row} all />}</For>
           </scrollbox>
@@ -130,15 +131,15 @@ export default Plugin.define({
       }
       return <box flexShrink={0}>
         <text fg={text.base} height={1} truncate onMouseDown={toggle}>
-          <b>{`${open() ? "▾" : "▸"} Çalışma dalları`}</b>
+          <b>{`${open() ? "▾" : "▸"} ${t("tree.title")}`}</b>
         </text>
         <Show when={open()}>
-          <Show when={failed()}><text fg={text.muted} height={1} truncate>Git bilgisi alınamadı</text></Show>
-          <Show when={!failed() && !rows()}><text fg={text.muted}>Yükleniyor…</text></Show>
-          <Show when={!failed() && rows()?.length === 0}><text fg={text.muted}>Çalışma ağacı yok</text></Show>
+          <Show when={failed()}><text fg={text.muted} height={1} truncate>{t("tree.gitFailed")}</text></Show>
+          <Show when={!failed() && !rows()}><text fg={text.muted}>{t("tree.loading")}</text></Show>
+          <Show when={!failed() && rows()?.length === 0}><text fg={text.muted}>{t("tree.none")}</text></Show>
           <For each={failed() ? [] : rows()?.slice(0, 3)}>{row => <Row row={row} />}</For>
           <Show when={!failed() && ((rows()?.length ?? 0) > 3 || rows()?.some(row => (row.details?.tasks.length ?? 0) > 2))}>
-            <text fg="#60a5fa" height={1} truncate onMouseDown={browse}>{`Tüm dallar (${rows()?.length}) ›`}</text>
+            <text fg="#60a5fa" height={1} truncate onMouseDown={browse}>{t("tree.all", { count: rows()?.length })}</text>
           </Show>
         </Show>
       </box>
