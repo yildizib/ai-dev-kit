@@ -233,7 +233,7 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 - Every write is backed up and idempotent. `set -euo pipefail` and clean exit codes.
 - Templates sit next to the pack: `templates/<pack>/{opencode,claude,codex}.tmpl`. Per-agent differences are managed in one place. Adding a new agent means adding a writer to `lib/agents.sh`.
 - Tests: `shellcheck` clean, `--dry-run` and idempotency tests under `test/`, an install test in a temporary HOME.
-- Platform: macOS (Homebrew) assumed.
+- Platform: macOS and Linux. Detect the OS with `uname`, prefer Homebrew (Linuxbrew on Linux) where it is already used, and keep OS-specific code in `lib/common.sh`. Avoid macOS-only tools (use POSIX-compatible `sed`, `date`, `stat` options). Test on both.
 
 ### B12. Implementation order
 
@@ -259,7 +259,7 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 | 4 | Commit `.beads/` and `.serena/project.yml`, ignore the cache? | Yes. |
 | 5 | Should project config files (`opencode.json` etc.) go into git? | Leave alone, only list them. |
 | 6 | Is the `jq` dependency acceptable? | Yes. |
-| 7 | macOS only, or Linux too? | macOS first. |
+| 7 | macOS only, or Linux too? | Decided: macOS and Linux from the start. |
 | 8 | Leave `doctor --fix` out of the first version? | Leave it out. |
 | 9 | Is `--deep` off by default? | Off. |
 | 10 | Is `~/.config/agent-tools/launch-mcp` part of devkit for `beads`? | Needs inspection first. |

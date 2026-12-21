@@ -18,6 +18,7 @@ This file changes over time. Keep it short and delete outdated information.
 - Installs and writes must be idempotent. Take a timestamped backup before writing a file.
 - Uninstall removes only keys managed by devkit and `devkit (managed)` blocks. Never touch the user's own settings.
 - For `.gitignore` changes, check with `git check-ignore` first. Leave paths that are already ignored or tracked by git alone.
+- Supported platforms are macOS and Linux. Avoid macOS-only or GNU-only command options; keep OS-specific code in `lib/common.sh`.
 - Never write tokens, keys or environment variable values to output or logs.
 - Back up user configuration (`~/.config/opencode`, `~/.claude`, `~/.codex`) before changing it, and summarize the change.
 
