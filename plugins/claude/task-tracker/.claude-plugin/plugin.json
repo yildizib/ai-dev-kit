@@ -1,0 +1,7 @@
+{
+  "name": "task-tracker",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Local-first task tracker: epics and subtasks in a live pane, updated by the AI as work progresses.",
+  "types": "./types/index.d.ts"
+}

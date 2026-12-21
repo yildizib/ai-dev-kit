@@ -1,0 +1,16 @@
+{
+  "name": "token-saver",
+  "displayName": "Token Saver",
+  "version": "0.4.1",
+  "description": "Conservative, recoverable token savings for Claude Code: blocks redundant file re-reads, truncates huge Bash output (full output kept on disk) and warns about context growth. Never silently drops information.",
+  "license": "MIT",
+  "keywords": [
+    "tokens",
+    "context",
+    "hooks",
+    "cost",
+    "optimization"
+  ],
+  "hooks": "./hooks/panel.json",
+  "types": "./types/index.d.ts"
+}

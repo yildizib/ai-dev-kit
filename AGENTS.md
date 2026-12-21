@@ -22,6 +22,14 @@ This file changes over time. Keep it short and delete outdated information.
 - Never write tokens, keys or environment variable values to output or logs.
 - Back up user configuration (`~/.config/opencode`, `~/.claude`, `~/.codex`) before changing it, and summarize the change.
 
+## Project memory
+
+Use Basic Memory (project `main`, folder `ai-dev-kit/`) for project notes and decisions, written in English. Check it before starting work.
+
+## Branches
+
+`develop` is the default branch and the working branch. `main` holds releases. `gh-pages` holds only the landing page (EN default, TR translation) and nothing else.
+
 ## Checks
 
 - `shellcheck` must be clean.

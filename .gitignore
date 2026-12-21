@@ -4,3 +4,8 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Dependencies and build output
+node_modules/
+coverage/
+.DS_Store

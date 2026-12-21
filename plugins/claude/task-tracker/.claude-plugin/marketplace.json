@@ -1,0 +1,5 @@
+{
+  "name": "task-tracker",
+  "owner": { "name": "yildizib" },
+  "plugins": [{ "name": "task-tracker", "source": "./" }]
+}

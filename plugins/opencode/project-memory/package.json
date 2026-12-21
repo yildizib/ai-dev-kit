@@ -1,0 +1,6 @@
+{
+  "name": "local-project-memory",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { "./tui": "./tui.tsx" }
+}
