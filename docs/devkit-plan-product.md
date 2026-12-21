@@ -235,7 +235,22 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 - Tests: `shellcheck` clean, `--dry-run` and idempotency tests under `test/`, an install test in a temporary HOME.
 - Platform: macOS and Linux. Detect the OS with `uname`, prefer Homebrew (Linuxbrew on Linux) where it is already used, and keep OS-specific code in `lib/common.sh`. Avoid macOS-only tools (use POSIX-compatible `sed`, `date`, `stat` options). Test on both.
 
-### B12. Implementation order
+### B12. Shared config: tool paths and language
+
+`devkit install` writes `~/.config/devkit/config.json` (or `$XDG_CONFIG_HOME/devkit/config.json`) so plugins never hard-code paths:
+
+```json
+{ "lang": "en", "tools": { "bd": "/resolved/path/to/bd", "rtk": "/resolved/path/to/rtk" } }
+```
+
+- After installing a tool, devkit finds it with `command -v` and records the absolute path under `tools`. The file is local to the machine and never committed.
+- Plugins resolve a tool in this order: `DEVKIT_<TOOL>` environment variable, the recorded path, then `PATH`. If nothing is found they print a clear message such as "bd was not found. Run `devkit install beads`".
+- `lang` is set with `devkit install --lang en|tr`. Plugins pick the language in this order: `DEVKIT_LANG`, `lang` in this file, the system locale, then `en`. English and Turkish are shipped; a new language is one new locale file per plugin.
+- The mask mod runs in a sandbox without file or environment access, so devkit writes `lang` into its plugin option instead.
+- `doctor` checks that every recorded path still exists and is executable, and that `lang` is a supported value.
+- Each plugin keeps its own copy of `devkit-env.js` and `i18n.js`. `scripts/check-i18n.mjs` verifies that the copies are identical and that the `en` and `tr` locale files have the same keys.
+
+### B13. Implementation order
 
 1. Skeleton: `devkit`, `lib/common.sh` (logging, `run`, dry-run, backup), `help`.
 2. `lib/agents.sh` and `lib/config.sh`: paths and writers, starting with opencode.
