@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ai-dev-kit — one CLI for your AI coding agent tools</title>
+  <meta name="description" content="devkit installs, configures and checks the tools your AI coding agents rely on: basic-memory, serena, ctx, rtk and beads. For OpenCode, Claude Code and Codex.">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="script.js"></script>
+</head>
+<body>
+  <header class="top">
+    <nav class="wrap nav" aria-label="Main">
+      <a class="brand" href="#top">ai-dev-kit</a>
+      <ul class="links">
+        <li><a href="#why" data-i18n="nav.why">Why</a></li>
+        <li><a href="#packs" data-i18n="nav.packs">Packs</a></li>
+        <li><a href="#usage" data-i18n="nav.usage">Usage</a></li>
+        <li><a href="#plugins" data-i18n="nav.plugins">Plugins</a></li>
+        <li><a href="https://github.com/yildizib/ai-dev-kit" rel="noopener">GitHub</a></li>
+      </ul>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-lang="tr" aria-pressed="false">TR</button>
+      </div>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <p class="badge" data-i18n="hero.badge">In development · macOS</p>
+      <h1 data-i18n="hero.title">One CLI for the tools your AI coding agents rely on.</h1>
+      <p class="lead" data-i18n="hero.lead">devkit installs, configures and checks basic-memory, serena, ctx, rtk and beads for OpenCode, Claude Code and Codex, with plain shell commands.</p>
+      <div class="cta">
+        <a class="btn primary" href="#usage" data-i18n="hero.cta1">How to use</a>
+        <a class="btn" href="https://github.com/yildizib/ai-dev-kit" rel="noopener" data-i18n="hero.cta2">View on GitHub</a>
+      </div>
+      <pre class="code hero-code"><code>devkit install all --opencode --claude --codex
+devkit doctor --deep</code></pre>
+    </section>
+
+    <section id="why" class="wrap section">
+      <h2 data-i18n="why.title">Why this exists</h2>
+      <div class="grid three">
+        <article class="card">
+          <h3 data-i18n="why.a.title">Setup is scattered</h3>
+          <p data-i18n="why.a.text">Each tool installs differently (brew, uv, npm) and each agent keeps its config in a different file and format.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="why.b.title">Drift goes unnoticed</h3>
+          <p data-i18n="why.b.text">A missing MCP entry or a broken path only shows up when the agent misbehaves. There is no single place to check.</p>
+        </article>
+        <article class="card">
+          <h3 data-i18n="why.c.title">Repeat per project</h3>
+          <p data-i18n="why.c.text">Some tools are global, others live inside each project. Doing this by hand for every repo is slow and error-prone.</p>
+        </article>
+      </div>
+      <p class="note" data-i18n="why.note">devkit gives you one idempotent, reversible command set. It backs up files before writing and only removes what it created.</p>
+    </section>
+
+    <section id="packs" class="wrap section">
+      <h2 data-i18n="packs.title">Packs</h2>
+      <p class="sub" data-i18n="packs.sub">Each pack installs a tool and wires it into the agents you choose.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="packs.h.pack">Pack</th>
+              <th data-i18n="packs.h.what">What it gives your agent</th>
+              <th data-i18n="packs.h.scope">Default scope</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><code>basic-memory</code></td><td data-i18n="packs.basic">Notes that persist across chats.</td><td data-i18n="scope.global">global</td></tr>
+            <tr><td><code>serena</code></td><td data-i18n="packs.serena">Symbol-level code navigation and editing.</td><td data-i18n="scope.project">project</td></tr>
+            <tr><td><code>ctx</code></td><td data-i18n="packs.ctx">Keeps large command output out of the conversation.</td><td data-i18n="scope.global">global</td></tr>
+            <tr><td><code>rtk</code></td><td data-i18n="packs.rtk">Condenses terminal output to save tokens.</td><td data-i18n="scope.global">global</td></tr>
+            <tr><td><code>beads</code></td><td data-i18n="packs.beads">Task tracking that lives in the repository.</td><td data-i18n="scope.project">project</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="usage" class="wrap section">
+      <h2 data-i18n="usage.title">How to use</h2>
+      <div class="steps">
+        <div class="step">
+          <h3 data-i18n="usage.s1">1. Install packs</h3>
+          <pre class="code"><code># tools only
+devkit install ctx rtk
+
+# tools + agent config
+devkit install all --opencode --claude --codex
+
+# per project
+devkit install beads serena --project . --opencode</code></pre>
+        </div>
+        <div class="step">
+          <h3 data-i18n="usage.s2">2. Preview before writing</h3>
+          <pre class="code"><code>devkit install all --opencode --dry-run</code></pre>
+          <p data-i18n="usage.s2t">Prints every step as a plan. Nothing is run or written.</p>
+        </div>
+        <div class="step">
+          <h3 data-i18n="usage.s3">3. Check health</h3>
+          <pre class="code"><code>devkit doctor
+devkit doctor --project . --opencode --deep</code></pre>
+          <p data-i18n="usage.s3t">Read-only. Each problem comes with the command that fixes it.</p>
+        </div>
+        <div class="step">
+          <h3 data-i18n="usage.s4">4. Remove cleanly</h3>
+          <pre class="code"><code>devkit uninstall beads --project . --opencode</code></pre>
+          <p data-i18n="usage.s4t">Only entries created by devkit are removed. Your own settings stay untouched.</p>
+        </div>
+      </div>
+      <ul class="facts">
+        <li data-i18n="usage.f1">Without an agent flag, only the tool is installed.</li>
+        <li data-i18n="usage.f2">In project scope, .gitignore is checked first; paths already ignored or tracked are left alone.</li>
+        <li data-i18n="usage.f3">Every write is idempotent and backed up with a timestamp.</li>
+      </ul>
+    </section>
+
+    <section id="plugins" class="wrap section">
+      <h2 data-i18n="plugins.title">Plugins</h2>
+      <p class="sub" data-i18n="plugins.sub">Agent-specific plugins live next to devkit, one folder per agent.</p>
+      <div class="grid three">
+        <article class="card">
+          <h3>OpenCode</h3>
+          <p>ssh-manager, ssh-sidebar, usage-sidebar, agents-sidebar, worktree-sidebar, beads-sidebar, project-memory</p>
+        </article>
+        <article class="card">
+          <h3>Claude Code</h3>
+          <p>mask, task-tracker, token-saver</p>
+        </article>
+        <article class="card">
+          <h3>Codex</h3>
+          <p data-i18n="plugins.codex">Coming later.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap sponsor-wrap" aria-labelledby="sponsor-title">
+      <aside class="sponsor">
+        <p id="sponsor-title" class="eyebrow" data-i18n="sponsor.label">Sponsor</p>
+        <a class="sponsor-link" href="https://www.ehost.com.tr" rel="sponsored noopener">ehost.com.tr</a>
+        <p data-i18n="sponsor.text">Web hosting and domain services in Türkiye.</p>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap foot">
+      <p>© <span id="year"></span> ai-dev-kit</p>
+      <ul class="links">
+        <li><a href="https://github.com/yildizib/ai-dev-kit" rel="noopener">GitHub</a></li>
+        <li><a href="https://ibrahimyildiz.dev" rel="noopener" data-i18n="footer.blog">Blog</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
