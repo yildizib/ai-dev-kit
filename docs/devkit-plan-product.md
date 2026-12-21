@@ -32,7 +32,7 @@ ai-dev-kit/
 
 **Decisions:** copy (do not move), do not carry over git history, leave the old folders untouched.
 
-| Source (`/Users/yildizib/Projects/Personal/general/`) | Target (`ai-dev-kit/plugins/`) |
+| Source (the old standalone project folders) | Target (`ai-dev-kit/plugins/`) |
 |---|---|
 | opencode-ssh-manager | opencode/ssh-manager |
 | opencode-ssh-sidebar | opencode/ssh-sidebar |

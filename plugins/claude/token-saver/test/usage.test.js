@@ -64,8 +64,8 @@ test('sidechain messages and non-usage lines are ignored; rewritten files restar
 
 test('encodeProject matches Claude Code folder names', () => {
   assert.equal(
-    encodeProject('/Users/yildizib/Projects/Personal/general/claude-code-token-saver-plugin'),
-    '-Users-yildizib-Projects-Personal-general-claude-code-token-saver-plugin'
+    encodeProject('/home/user/projects/claude-code-token-saver-plugin'),
+    '-home-user-projects-claude-code-token-saver-plugin'
   );
 });
 
