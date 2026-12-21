@@ -1,3 +1,4 @@
+import { t } from "./i18n.js"
 export type Window = { minutes: number; remaining: number; reset: number }
 export type Snapshot = { windows: Window[]; plan?: string; notice?: string; reportedAt?: number }
 
@@ -77,8 +78,8 @@ export function fromUsage(data: unknown): Snapshot {
 export function countdown(ms: number) {
   const minutes = Math.max(0, Math.ceil(ms / 60000))
   const hours = Math.floor(minutes / 60)
-  if (hours >= 24) return `${Math.floor(hours / 24)}g ${hours % 24}sa`
-  return hours ? `${hours}sa ${minutes % 60}dk` : `${minutes}dk`
+  if (hours >= 24) return t("time.daysHours", { d: Math.floor(hours / 24), h: hours % 24 })
+  return hours ? t("time.hoursMinutes", { h: hours, m: minutes % 60 }) : t("time.minutes", { m: minutes })
 }
 
 type Message = { type: string; model?: unknown; tokens?: { input: number; output: number; cache: { read: number } } }

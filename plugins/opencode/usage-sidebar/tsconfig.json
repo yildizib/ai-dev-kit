@@ -5,6 +5,7 @@
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
     "jsx": "preserve",
+    "allowJs": true,
     "jsxImportSource": "@opentui/solid",
     "strict": true,
     "skipLibCheck": true,

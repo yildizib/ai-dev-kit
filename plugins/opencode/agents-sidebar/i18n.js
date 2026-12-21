@@ -4,7 +4,13 @@ import tr from "./locales/tr.js"
 
 const catalogs = { en, tr }
 
-export const lang = detectLang(Object.keys(catalogs))
+/** Active language code. Live binding: setLang() updates it for every importer. */
+export let lang = detectLang(Object.keys(catalogs))
+
+/** Overrides the detected language (tests). Unknown codes are ignored. */
+export function setLang(code) {
+  if (code in catalogs) lang = code
+}
 
 /** Looks up a message in the active language, falling back to English, then to the key itself. */
 export function t(key, vars) {

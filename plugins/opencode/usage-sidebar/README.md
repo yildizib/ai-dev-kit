@@ -1,43 +1,51 @@
-# ChatGPT / Codex ve Claude kullanım paneli
+# ChatGPT / Codex and Claude usage panel
 
-OpenCode 2.5.1 için yerel sunucu ve terminal eklentisi. `opencode.json`
-içindeki `plugins` listesine dizinin `file:///.../opencode-usage-sidebar`
-adresini bir kez ekleyin. `./tui` otomatik yüklenir.
+A local server and terminal plugin for OpenCode 2.5.1. Add the plugin directory once
+to the `plugins` list in `opencode.json` (as a `file://` URL). `./tui` loads
+automatically. Install it with `devkit` where possible.
 
-Başlığa tıklamak paneli açar veya kapatır. Açıkken her dakika güncellenir;
-`↻ Yenile` ile hemen sorgulanabilir.
+Click a heading to open or close the panel. While open it refreshes every minute;
+`↻ Refresh` queries immediately.
 
-- `chatgpt-token-sharing` bağlantısında normal OpenAI yanıtlarındaki
-  `x-codex-*` kota başlıklarını kullanır. Başlıklar yoksa yüzde göstermez.
-  Yenileme yeni bir model isteği göndermez.
-- Diğer OpenAI OAuth bağlantılarında ChatGPT'nin `wham/usage` servisini
-  mevcut bağlantıyla sorgular. Eklenti ayrı oturum açmaz veya token saklamaz.
-- Giriş, çıkış ve önbellek okuma sayıları OpenCode'un bu oturum için
-  yüklediği OpenAI mesajlarından hesaplanır. Abonelik kotası değildir.
-- Claude kotası her yenilemede kısa süreli bir `claude` sürecinden `get_usage`
-  isteğiyle canlı alınır. Prompt gönderilmez, model çağrılmaz. `claude`,
-  OpenCode sunucusunun PATH'inde ve oturumu açık olmalıdır. Bu istek Claude
-  Code'da deneyseldir; başarısız olursa son kayıt uyarıyla gösterilir.
-- İsteğe bağlı yedek: Claude Code'un `statusLine` komutu olarak Node 24+ ile
-  `node /tam/yol/opencode-usage-sidebar/claude-statusline.ts` çalıştırılır.
-  Mevcut bir durum satırı varsa aynı JSON girdisini bu komuta da iletin.
-  Komut yalnızca `rate_limits` içindeki 5 saatlik ve haftalık kota değerlerini,
-  sıfırlama zamanlarını ve bildirim zamanını `~/.cache/opencode-usage-sidebar/claude.json`
-  dosyasına yazar. Başarılı canlı sorgular da bu dosyayı günceller;
-  süresi dolan kotalar gizlenir. Hesap değiştirirken
-  önceki bildirimi temizlemek için bu dosyayı silin.
-- Başlangıçta ChatGPT / Codex ve Claude açıktır. Beş başlık bağımsız açılır.
-  Haftalık çubuk kalan kotayı gösterir:
-  %0–25 kırmızı, %26–50 turuncu, %51–75 sarı, %76–100 yeşil.
-  Cache Hit, oturumda önbellekten okunan girdinin toplam girdiye oranıdır.
-  Compaction özetleme sayısıdır. Context Analizi oturumdaki tahmini token
-  dağılımını büyükten küçüğe sıralar.
-  Proje tasarrufları `rtk gain --project --format json` (token) ve Context
-  Mode'un salt okunur `context.db` veritabanından (bayt) gelir. Oranlar
-  toplanmaz. Tahmini Tasarruf ve Kazanılan Token, iki aracın proje genelindeki
-  toplam girdi ve çıktı farkından hesaplanır (4 bayt ≈ 1 token). Yüzdenin
-  paydası toplam girdidir. Araçların ölçümleri çakışabilir. Cache Hit ve
-  Compaction hesaba katılmaz. Eksik veride `—` görünür. `git`, `rtk` ve `sqlite3`
-  OpenCode sunucusunun PATH'inde olmalıdır.
+- With the `chatgpt-token-sharing` connection it reads the `x-codex-*` quota headers
+  of normal OpenAI responses. Without those headers no percentage is shown. Refreshing
+  does not send a new model request.
+- With other OpenAI OAuth connections it queries ChatGPT's `wham/usage` service using
+  the existing connection. The plugin never signs in on its own and stores no token.
+- Input, output and cache-read counts come from the OpenAI messages OpenCode loaded
+  for this session. They are not your subscription quota.
+- Claude quota is fetched live on every refresh from a short-lived `claude` process
+  with a `get_usage` request. No prompt is sent and no model is called. `claude` must be
+  installed and signed in. This request is experimental in Claude Code; if it fails,
+  the last saved record is shown with a warning.
+- Optional fallback: run `node /path/to/usage-sidebar/claude-statusline.ts` (Node 24+)
+  as Claude Code's `statusLine` command. If you already have a status line, pass the same
+  JSON input to this command as well. It stores only the 5-hour and weekly quota values,
+  reset times and the report time in `~/.cache/opencode-usage-sidebar/claude.json`.
+  Successful live queries update this file too; expired quotas are hidden. Delete the file
+  to clear the previous report when you switch accounts.
+- ChatGPT / Codex and Claude start open. The five headings open independently.
+  The weekly bar shows the remaining quota: 0–25% red, 26–50% orange, 51–75% yellow,
+  76–100% green. Cache Hit is cached input divided by total input in the session.
+  Compaction is the summarization count. Context analysis lists the estimated token
+  distribution of the session from largest to smallest.
+  Project savings come from `rtk gain --project --format json` (tokens) and from Context
+  Mode's read-only `context.db` (bytes). Ratios are not averaged. Estimated savings and
+  tokens saved are computed from the project-wide input and output difference of both
+  tools (4 bytes ≈ 1 token); the percentage is relative to total input. The tools'
+  measurements may overlap. Cache Hit and Compaction are not counted. Missing data shows `—`.
 
-Geliştirme: Node 24+ ile `npm ci`, `npm run check`, `npm test`.
+## Requirements
+
+`git`, `rtk`, `sqlite3` and `claude` are looked up with devkit's recorded paths
+(`~/.config/devkit/config.json`), an optional `DEVKIT_<TOOL>` environment variable
+(for example `DEVKIT_RTK`), then `PATH`.
+
+## Language
+
+English by default, Turkish is included. Choose with `DEVKIT_LANG=tr`, `"lang"` in
+`~/.config/devkit/config.json`, or the system locale.
+
+## Development
+
+Node 24+: `npm ci`, `npm run check`, `npm test`.

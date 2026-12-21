@@ -3,6 +3,7 @@ import { sharedClaudeUsage } from "./claude-live.ts"
 import { usage } from "./rpc.ts"
 import { projectSavings } from "./savings.ts"
 import { fromHeaders, fromUsage, type Window } from "./usage.ts"
+import { t } from "./i18n.js"
 
 export default Plugin.define({
   id: "local.codex-usage",
@@ -31,12 +32,12 @@ export default Plugin.define({
       savings: () => projectSavings(ctx.location.directory),
       async read(_, call) {
         const account = await active()
-        if (!account) return { windows: [], notice: "ChatGPT oturumu yok" }
+        if (!account) return { windows: [], notice: t("notice.noChatgpt") }
         const { id, value } = account
         if (last?.id !== id) last = undefined
         const windows = last?.windows.filter(w => w.reset > Date.now()) ?? []
         if (value.methodID === "chatgpt-token-sharing") {
-          return windows.length ? { windows } : { windows, notice: "Kota bilgisi paylaşılmıyor" }
+          return windows.length ? { windows } : { windows, notice: t("notice.notShared") }
         }
         const headers = new Headers({ Authorization: `Bearer ${value.access}` })
         const accountId = value.metadata?.accountId
@@ -48,7 +49,7 @@ export default Plugin.define({
           const snapshot = fromUsage(await response.json())
           if (snapshot.windows.length) return snapshot
         }
-        return windows.length ? { windows } : { windows, notice: "Kota bilgisi alınamadı" }
+        return windows.length ? { windows } : { windows, notice: t("notice.unavailable") }
       },
     })
   },

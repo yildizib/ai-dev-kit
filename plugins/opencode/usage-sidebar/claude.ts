@@ -1,10 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
+import { t } from "./i18n.js"
 import { claudeWindows, type Snapshot } from "./usage.ts"
 
 const cache = join(homedir(), ".cache", "opencode-usage-sidebar")
-const missing = "Claude Code’dan kota bekleniyor"
 
 export async function saveClaudeUsage(limits: unknown, directory = cache) {
   const reportedAt = Date.now()
@@ -27,8 +27,8 @@ export async function readClaudeUsage(directory = cache): Promise<Snapshot> {
     const now = Date.now()
     if (!Number.isSafeInteger(reportedAt) || reportedAt <= 0 || reportedAt > now) throw new Error("Invalid report time")
     const windows = claudeWindows(quota, reportedAt).filter(w => w.reset > now)
-    return windows.length ? { windows, reportedAt } : { windows, notice: missing }
+    return windows.length ? { windows, reportedAt } : { windows, notice: t("notice.claudeWaiting") }
   } catch (error) {
-    return { windows: [], notice: (error as NodeJS.ErrnoException).code === "ENOENT" ? missing : "Claude kotası okunamadı" }
+    return { windows: [], notice: (error as NodeJS.ErrnoException).code === "ENOENT" ? t("notice.claudeWaiting") : t("notice.claudeUnreadable") }
   }
 }
