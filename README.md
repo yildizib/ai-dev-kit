@@ -1,20 +1,20 @@
 # ai-dev-kit
 
-AI kodlama ajanları (OpenCode, Claude Code, Codex) için kişisel geliştirme araç seti. İki parçadan oluşur:
+A personal development kit for AI coding agents (OpenCode, Claude Code, Codex). It has two parts:
 
-- **`devkit`**: Ajanların kullandığı araçları (basic-memory, serena, ctx, rtk, beads) tek komutla kuran, ayarlayan ve kontrol eden shell CLI.
-- **`plugins/`**: Ajanlara özel eklentiler (`opencode/`, `claude/`, `codex/`).
+- **`devkit`**: a shell CLI that installs, configures and checks the tools agents rely on (basic-memory, serena, ctx, rtk, beads).
+- **`plugins/`**: agent-specific plugins (`opencode/`, `claude/`, `codex/`).
 
 ## devkit
 
 ```
-devkit install   <pack>... | all   [--opencode] [--claude] [--codex] [--global | --project <yol>] [--dry-run]
-devkit uninstall <pack>... | all   [aynı bayraklar]
+devkit install   <pack>... | all   [--opencode] [--claude] [--codex] [--global | --project <path>] [--dry-run]
+devkit uninstall <pack>... | all   [same flags]
 devkit doctor    [<pack>...]       [--deep] [--json]
 devkit list
 ```
 
-Örnekler:
+Examples:
 
 ```
 devkit install all --opencode --claude --codex
@@ -22,18 +22,18 @@ devkit install beads serena --project . --opencode
 devkit doctor --deep
 ```
 
-Ajan bayrağı verilmezse yalnızca araç kurulur. `--dry-run` hiçbir şey yazmadan ne yapılacağını gösterir. Proje kapsamında kurulumda `.gitignore` kontrol edilir, gerekli yollar eklenir, zaten ignore edilenlere dokunulmaz.
+Without an agent flag, only the tool is installed. `--dry-run` shows what would happen without writing anything. In project scope, `.gitignore` is checked first: required paths are added, and paths that are already ignored are left alone.
 
-Pack'ler: `basic-memory`, `serena`, `ctx`, `rtk`, `beads`.
+Packs: `basic-memory`, `serena`, `ctx`, `rtk`, `beads`.
 
 ## plugins
 
-| Klasör | İçerik |
+| Folder | Contents |
 |---|---|
 | `plugins/opencode/` | ssh-manager, ssh-sidebar, usage-sidebar, agents-sidebar, worktree-sidebar, beads-sidebar, project-memory |
 | `plugins/claude/` | mask, task-tracker, token-saver |
-| `plugins/codex/` | henüz boş |
+| `plugins/codex/` | empty for now |
 
-## Durum
+## Status
 
-Tasarım aşamasında. Ayrıntılar: [docs/devkit-plan-product.md](docs/devkit-plan-product.md). Platform: macOS.
+In design. Details: [docs/devkit-plan-product.md](docs/devkit-plan-product.md). Platform: macOS.

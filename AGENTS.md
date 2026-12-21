@@ -1,36 +1,36 @@
 # AGENTS.md
 
-Bu dosya zamanla güncellenir. Kısa tut, eskiyen bilgiyi sil.
+This file changes over time. Keep it short and delete outdated information.
 
-## Proje
+## Project
 
-`ai-dev-kit`: AI ajanları için araç kurulum CLI'ı (`devkit/`) ve ajan eklentileri (`plugins/`). Genel bakış: `README.md`. Plan ve kararlar: `docs/devkit-plan-product.md`.
+`ai-dev-kit`: an installer CLI for AI agent tools (`devkit/`) and agent plugins (`plugins/`). Overview: `README.md`. Plan and decisions: `docs/devkit-plan-product.md`.
 
-## Yapı
+## Layout
 
-- `devkit/`: saf shell CLI. `lib/` ortak yardımcılar, `packs/` araç başına betik, `templates/` ajan başına yapılandırma şablonları, `test/` testler.
-- `plugins/opencode|claude|codex/`: ajan başına eklentiler. Her eklenti kendi klasöründe bağımsızdır.
+- `devkit/`: pure shell CLI. `lib/` shared helpers, `packs/` one script per tool, `templates/` per-agent config templates, `test/` tests.
+- `plugins/opencode|claude|codex/`: per-agent plugins. Each plugin is self-contained in its own folder.
 
-## Kurallar
+## Rules
 
-- `devkit` yalnızca bash kullanır. JSON için `jq`. Her betik `set -euo pipefail` ile başlar.
-- Her yan etkili komut `lib/common.sh` içindeki `run` sarmalayıcısından geçer, böylece `--dry-run` her yerde çalışır.
-- Kurulum ve yazma işlemleri idempotent olmalı. Dosya yazmadan önce zaman damgalı yedek alınır.
-- Kaldırma yalnızca devkit'in yönettiği anahtarları ve `devkit (managed)` bloklarını siler. Kullanıcının kendi ayarlarına dokunulmaz.
-- `.gitignore` işleminde önce `git check-ignore` ile bakılır. Zaten ignore edilene ya da git'te izlenene dokunulmaz.
-- Çıktıya ve loglara token, anahtar ya da ortam değişkeni değeri yazılmaz.
-- Kullanıcı yapılandırmasını (`~/.config/opencode`, `~/.claude`, `~/.codex`) değiştirmeden önce yedek al, değişikliği özetle.
+- `devkit` uses bash only, with `jq` for JSON. Every script starts with `set -euo pipefail`.
+- Every command with side effects goes through the `run` wrapper in `lib/common.sh`, so `--dry-run` works everywhere.
+- Installs and writes must be idempotent. Take a timestamped backup before writing a file.
+- Uninstall removes only keys managed by devkit and `devkit (managed)` blocks. Never touch the user's own settings.
+- For `.gitignore` changes, check with `git check-ignore` first. Leave paths that are already ignored or tracked by git alone.
+- Never write tokens, keys or environment variable values to output or logs.
+- Back up user configuration (`~/.config/opencode`, `~/.claude`, `~/.codex`) before changing it, and summarize the change.
 
-## Kontroller
+## Checks
 
-- `shellcheck` temiz olmalı.
-- `devkit/test/` testleri geçici bir HOME dizininde çalışır, gerçek kullanıcı yapılandırmasına yazmaz.
-- Değişiklikten sonra ilgili pack için `devkit doctor` ve `--dry-run` çalıştır.
+- `shellcheck` must be clean.
+- Tests in `devkit/test/` run against a temporary HOME and never write to the real user configuration.
+- After a change, run `devkit doctor` and `--dry-run` for the affected pack.
 
-## Dil
+## Language
 
-Dokümantasyon ve kullanıcıya dönük mesajlar Türkçe. Kod, komut ve dosya adları İngilizce.
+All project content is written in English: code, comments, docs, README, CLI output and messages, commit messages, and the landing page default. The landing page may offer a Turkish translation (EN is the default). Chat with the maintainer can be in Turkish.
 
-## Açık işler
+## Open work
 
-`docs/devkit-plan-product.md` sonundaki "Açık sorular" tablosuna bak.
+See the "Open questions" table at the end of `docs/devkit-plan-product.md`.

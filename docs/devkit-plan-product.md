@@ -1,10 +1,10 @@
 # ai-dev-kit: Plan
 
-Durum: taslak. Henüz hiçbir şey uygulanmadı.
+Status: draft. Nothing has been implemented yet.
 
-İki bağımsız iş kolu var: **A) eklentileri kopyalama**, **B) devkit**. İkisi birbirini beklemez.
+There are two independent workstreams: **A) copying the plugins** and **B) devkit**. Neither blocks the other.
 
-## 0. Genel yapı
+## 0. Overall layout
 
 ```
 ai-dev-kit/
@@ -16,23 +16,23 @@ ai-dev-kit/
       agents-sidebar/  worktree-sidebar/  beads-sidebar/  project-memory/
     claude/
       mask/  task-tracker/  token-saver/
-    codex/                         (şimdilik boş)
+    codex/                         (empty for now)
   devkit/
-    devkit                         (giriş noktası, bash)
+    devkit                         (entry point, bash)
     lib/        common.sh  config.sh  agents.sh  gitignore.sh
     packs/      basic-memory.sh  serena.sh  ctx.sh  rtk.sh  beads.sh
-    templates/  <pack>/<ajan>.tmpl
+    templates/  <pack>/<agent>.tmpl
     test/
     README.md
 ```
 
 ---
 
-## A) Eklentileri kopyalama
+## A) Copying the plugins
 
-**Kararlar:** kopyalanır (taşınmaz), git geçmişi taşınmaz, eski klasörlere dokunulmaz.
+**Decisions:** copy (do not move), do not carry over git history, leave the old folders untouched.
 
-| Kaynak (`/Users/yildizib/Projects/Personal/general/`) | Hedef (`ai-dev-kit/plugins/`) |
+| Source (`/Users/yildizib/Projects/Personal/general/`) | Target (`ai-dev-kit/plugins/`) |
 |---|---|
 | opencode-ssh-manager | opencode/ssh-manager |
 | opencode-ssh-sidebar | opencode/ssh-sidebar |
@@ -45,127 +45,127 @@ ai-dev-kit/
 | claude-code-task-plugin | claude/task-tracker |
 | claude-code-token-saver-plugin | claude/token-saver |
 
-### Adımlar
+### Steps
 
-1. `rsync -a --exclude .git --exclude node_modules --exclude coverage` ile kopyala.
-2. `ssh-manager`, `ssh-sidebar`, `usage-sidebar` içinde `npm ci --ignore-scripts` çalıştır.
-3. Testleri çalıştır (ssh-manager, worktree-sidebar `git-diff.test.js`, mask `test/`, token-saver `test/`).
-4. `~/.config/opencode/opencode.json` ve `cli.json` yedeğini al, yedi `file://` yolunu yeni konuma çevir.
+1. Copy with `rsync -a --exclude .git --exclude node_modules --exclude coverage`.
+2. Run `npm ci --ignore-scripts` in `ssh-manager`, `ssh-sidebar` and `usage-sidebar`.
+3. Run the tests (ssh-manager, worktree-sidebar `git-diff.test.js`, mask `test/`, token-saver `test/`).
+4. Back up `~/.config/opencode/opencode.json` and `cli.json`, then point the seven `file://` paths to the new location.
    - `opencode.json`: ssh-manager, usage-sidebar
    - `cli.json`: agents-sidebar, worktree-sidebar, beads-sidebar, project-memory, ssh-sidebar
-5. README ve kodda eski yola bakan referansları tara. `--marketplace yildizib/claude-code-mask-plugin` gibi GitHub referanslarına dokunma.
-6. OpenCode'u yeniden başlat, eklentilerin yüklendiğini doğrula.
-7. Eski klasörleri silme. Her şey çalışınca karar sana ait.
+5. Scan READMEs and code for references to the old paths. Leave GitHub references such as `--marketplace yildizib/claude-code-mask-plugin` alone.
+6. Restart OpenCode and verify the plugins load.
+7. Do not delete the old folders. Decide once everything works.
 
-**Varsayımlar:** Claude eklentileri de kopyalanır. Klasör adları kısalır, `package.json` adları aynı kalır.
+**Assumptions:** the Claude plugins are copied too. Folder names are shortened. `package.json` names stay the same.
 
 ---
 
 ## B) devkit
 
-### B1. Komutlar
+### B1. Commands
 
 ```
-devkit install   <pack>... | all   [bayraklar]
-devkit uninstall <pack>... | all   [bayraklar]
-devkit doctor    [<pack>...]       [bayraklar]
+devkit install   <pack>... | all   [flags]
+devkit uninstall <pack>... | all   [flags]
+devkit doctor    [<pack>...]       [flags]
 devkit list
 devkit help | --version
 ```
 
-`unistall` yazım hatası, komut `uninstall`. İstenirse `remove` takma adı eklenir.
+The command is spelled `uninstall`. A `remove` alias can be added if wanted.
 
-**Ortak bayraklar**
+**Common flags**
 
-| Bayrak | Anlamı |
+| Flag | Meaning |
 |---|---|
-| `--opencode` `--claude` `--codex` | Hangi ajan ortamına yazılacağı. Birden fazla verilebilir. |
-| `--global` | Kullanıcı geneline yaz. |
-| `--project <yol>` | O projeye yaz (`.` geçerli). |
-| `--dry-run` | Hiçbir şey yazmadan ne yapılacağını `[plan]` olarak basar. |
-| `--yes` | Onay sormadan ilerle. |
-| `--deep` | `doctor` için çalışma sağlığı denemeleri. |
-| `--json` | `doctor` ve `list` için makine okunur çıktı. |
+| `--opencode` `--claude` `--codex` | Which agent environments to write to. Can be combined. |
+| `--global` | Write at user level. |
+| `--project <path>` | Write into that project (`.` is valid). |
+| `--dry-run` | Print what would happen as `[plan]` lines without writing anything. |
+| `--yes` | Proceed without prompting. |
+| `--deep` | Runtime health checks for `doctor`. |
+| `--json` | Machine-readable output for `doctor` and `list`. |
 
-**Kurallar**
+**Rules**
 
-- Ajan bayrağı yoksa sadece araç katmanı kurulur, hiçbir ajan yapılandırması yazılmaz.
-- `--project` verilince pack adı zorunludur, yanlışlıkla `all` yazılmaz. Pack adı yoksa hata verilir.
-- `--global` ve `--project` birlikte verilirse ikisine de uygulanır. Hiçbiri verilmezse pack'in varsayılan kapsamı geçerli olur.
+- Without an agent flag, only the tool layer is installed and no agent configuration is written.
+- With `--project`, a pack name is required, so `all` is never applied by accident. Without a pack name it is an error.
+- If `--global` and `--project` are both given, both apply. If neither is given, the pack's default scope applies.
 
-Örnekler:
+Examples:
 
 ```
 devkit install all --opencode --claude --codex
 devkit install ctx rtk --claude
-devkit install serena                              # sadece araç
+devkit install serena                              # tool only
 devkit install beads serena --project . --opencode
 devkit uninstall beads --project . --opencode
 devkit doctor --project . --opencode --deep
 ```
 
-### B2. Kurulum katmanları
+### B2. Install layers
 
-1. **Araç katmanı:** ortamdan bağımsız. Her pack mevcut kurulum yöntemini korur.
-2. **Ortam katmanı:** ajan başına. MCP kaydı, hook, skill, talimat bloğu.
+1. **Tool layer:** independent of any agent. Each pack keeps its existing install method.
+2. **Environment layer:** per agent. MCP entry, hook, skill, instruction block.
 
-### B3. Pack'ler ve kapsam varsayılanları
+### B3. Packs and default scopes
 
-| Pack | Araç | Kurulum yöntemi (mevcut) | Varsayılan kapsam | Ajan yapılandırması |
+| Pack | Tool | Install method (current) | Default scope | Agent configuration |
 |---|---|---|---|---|
-| ctx | context-mode | npm global | global | MCP, skill (`ctx-doctor`, `ctx-stats`, `ctx-upgrade`) |
-| rtk | rtk | Homebrew | global | talimat bloğu (`rtk` öneki), hook |
+| ctx | context-mode | npm global | global | MCP, skills (`ctx-doctor`, `ctx-stats`, `ctx-upgrade`) |
+| rtk | rtk | Homebrew | global | instruction block (`rtk` prefix), hook |
 | basic-memory | basic-memory | uv tool | global | MCP |
-| beads | bd | Homebrew | proje | MCP (`launch-mcp` sarmalayıcısı), `bd init` |
-| serena | serena | uv tool | proje | MCP, `.serena/project.yml` |
+| beads | bd | Homebrew | project | MCP (`launch-mcp` wrapper), `bd init` |
+| serena | serena | uv tool | project | MCP, `.serena/project.yml` |
 
-### B4. Pack arayüzü
+### B4. Pack interface
 
-Her `packs/<ad>.sh` şu fonksiyonları tanımlar:
+Each `packs/<name>.sh` defines these functions:
 
-| Fonksiyon | Görev |
+| Function | Purpose |
 |---|---|
-| `pack_describe` | Bir satırlık açıklama. |
-| `pack_default_scope` | `global` veya `project`. |
-| `pack_install_tool` | Aracı kurar, zaten kuruluysa atlar. |
-| `pack_configure <ajan> <kapsam>` | O ajana yapılandırmayı yazar. |
-| `pack_unconfigure <ajan> <kapsam>` | Yalnızca devkit'in yönettiği kayıtları siler. |
-| `pack_uninstall_tool` | Aracı kaldırır. |
-| `pack_project_paths` | Proje içinde oluşan yollar, ignore önerisiyle. |
-| `pack_doctor <ajan> <kapsam>` | Kontrolleri çalıştırır, OK/WARN/FAIL döndürür. |
+| `pack_describe` | One-line description. |
+| `pack_default_scope` | `global` or `project`. |
+| `pack_install_tool` | Installs the tool, skips it if already installed. |
+| `pack_configure <agent> <scope>` | Writes the configuration for that agent. |
+| `pack_unconfigure <agent> <scope>` | Removes only entries managed by devkit. |
+| `pack_uninstall_tool` | Removes the tool. |
+| `pack_project_paths` | Paths created inside a project, with an ignore recommendation. |
+| `pack_doctor <agent> <scope>` | Runs the checks and returns OK/WARN/FAIL. |
 
-Ajanın pack için anlamı yoksa (ör. sadece Claude'da olan bir hook) sessizce atlanmaz, uyarı verilir, hata verilmez.
+If an agent has no meaning for a pack (for example a hook that only exists in Claude), it is not skipped silently: a warning is printed, not an error.
 
-### B5. `install` akışı
+### B5. `install` flow
 
-1. Bayrakları ve pack listesini çöz. Bilinmeyen pack ise hata ver.
-2. `--project` verilmişse dizin var mı kontrol et.
-3. Her pack için sırayla:
+1. Resolve the flags and the pack list. An unknown pack is an error.
+2. If `--project` is given, check that the directory exists.
+3. For each pack, in order:
    - `pack_install_tool`
-   - Ajan bayrağı varsa her ajan için `pack_configure`
-   - Proje kapsamıysa `.gitignore` işlemi (B7)
-4. Her yazmadan önce hedef dosyanın zaman damgalı yedeği alınır.
-5. Özet: ne kurulduğu, ne yazıldığı, ne atlandığı.
+   - `pack_configure` for each agent flag, if any
+   - the `.gitignore` step (B7) for project scope
+4. A timestamped backup of the target file is taken before every write.
+5. Summary: what was installed, what was written, what was skipped.
 
-Her adım idempotent: ikinci çalıştırma hiçbir şeyi bozmaz, değişiklik yoksa "zaten güncel" der.
+Every step is idempotent: a second run breaks nothing and reports "already up to date" when there is no change.
 
-### B6. `uninstall` akışı
+### B6. `uninstall` flow
 
-- Yalnızca devkit'in yönettiği anahtarlar ve blok silinir. Elle eklenmiş MCP kayıtlarına dokunulmaz.
-- Yönetilen anahtarlar `devkit-` önekli bir işaretle tanınır.
-- `.gitignore` içindeki `devkit (managed)` bloğu geri alınır.
-- Araç kaldırmak varsayılan olarak sorar (`--yes` ile geçilir), çünkü araç başka yerlerden de kullanılıyor olabilir.
-- `--keep-tool` ile sadece yapılandırma silinir.
+- Only keys and blocks managed by devkit are removed. Manually added MCP entries are left alone.
+- Managed keys are recognized by a `devkit-` prefixed marker.
+- The `devkit (managed)` block in `.gitignore` is reverted.
+- Removing the tool asks first by default (skipped with `--yes`), because the tool may be used elsewhere.
+- `--keep-tool` removes only the configuration.
 
-### B7. Proje ve `.gitignore`
+### B7. Project scope and `.gitignore`
 
-Her pack `pack_project_paths` ile proje yan ürünlerini bildirir, "ignore et / etme" varsayılanıyla birlikte.
+Each pack reports its project artifacts through `pack_project_paths`, with an "ignore / do not ignore" default.
 
-1. Proje bir git deposu mu? Değilse bu adım atlanır, bilgi verilir.
-2. Her yol için `git check-ignore -q <yol>` ile gerçek git kararına bakılır (global ignore ve `info/exclude` dahil).
-3. Zaten ignore ediliyorsa dokunulmaz.
-4. Yol git'te izleniyorsa (tracked) dokunulmaz, uyarı verilir.
-5. Aksi halde `.gitignore` sonuna yönetilen blok eklenir:
+1. Is the project a git repository? If not, this step is skipped and an info message is printed.
+2. For each path, ask git for its real decision with `git check-ignore -q <path>` (this covers global ignore and `info/exclude`).
+3. If it is already ignored, leave it alone.
+4. If the path is tracked by git, leave it alone and print a warning.
+5. Otherwise append a managed block to `.gitignore`:
 
 ```
 # >>> devkit (managed) >>>
@@ -173,94 +173,94 @@ Her pack `pack_project_paths` ile proje yan ürünlerini bildirir, "ignore et / 
 # <<< devkit (managed) <<<
 ```
 
-- Dizinin tamamı değil, gereken alt yol ignore edilir. Bazı dizinler bilerek commit edilir (`.beads/`, `.serena/project.yml`).
-- Proje bazlı ajan yapılandırma dosyalarına (`opencode.json`, `.mcp.json`, `.claude/settings.json`) dokunulmaz, sadece özet olarak listelenir.
+- Only the necessary sub-path is ignored, not the whole directory. Some directories are committed on purpose (`.beads/`, `.serena/project.yml`).
+- Project-level agent configuration files (`opencode.json`, `.mcp.json`, `.claude/settings.json`) are not touched, only listed in the summary.
 
 ### B8. `doctor`
 
-Salt okunur, `--fix` yok. Çıktı her sorunu düzelten `devkit` komutuyla birlikte verir.
+Read-only, no `--fix`. The output pairs every problem with the `devkit` command that fixes it.
 
-**Katmanlar**
+**Layers**
 
-1. **Araç:** PATH'te mi, sürüm okunuyor mu, kurulum yöntemi tutarlı mı.
-2. **Ajan yapılandırması:** MCP kaydı var mı, komut yolu çalıştırılabilir mi, devkit yönetimli mi, hook/skill/talimat bloğu yerinde mi.
-3. **Çalışma sağlığı (`--deep`):** MCP sunucusu başlıyor mu (zaman aşımı 10 sn, paralel). Pack'e özel deneme: `bd status`, `rtk gain`, basic-memory proje listesi, serena dil sunucusu ve proje dosyası, ctx sağlık kontrolü.
-4. **Proje (`--project`):** `.gitignore` bloğu, `.beads`/`.serena` varlığı, yapılandırma dosyalarının geçerli JSON/TOML olması.
+1. **Tool:** is it on PATH, is the version readable, is the install method consistent.
+2. **Agent configuration:** is the MCP entry present, is the command path executable, is it managed by devkit, are the hook/skill/instruction block in place.
+3. **Runtime health (`--deep`):** does the MCP server start (10 s timeout, in parallel). Pack-specific probes: `bd status`, `rtk gain`, the basic-memory project list, the serena language server and project file, a ctx health check.
+4. **Project (`--project`):** the `.gitignore` block, presence of `.beads`/`.serena`, whether config files are valid JSON/TOML.
 
-**Kurallar**
+**Rules**
 
-- Çıkış kodu: 0 = hepsi OK, 1 = uyarı, 2 = hata.
-- İstenmeyen ajanlar kontrol edilmez. "Kurulu değil" hata sayılmaz.
-- Çıktıda token, anahtar ya da ortam değişkeni değeri basılmaz.
+- Exit code: 0 = all OK, 1 = warnings, 2 = errors.
+- Agents that were not requested are not checked. "Not installed" is not an error.
+- Tokens, keys and environment variable values are never printed.
 
-Örnek çıktı:
+Example output:
 
 ```
-beads    OK    araç 1.4.0 (brew)
-         OK    opencode MCP kaydı
-         WARN  claude MCP kaydı yok → devkit install beads --claude
-serena   FAIL  ikili yok            → devkit install serena
+beads    OK    tool 1.4.0 (brew)
+         OK    opencode MCP entry
+         WARN  claude MCP entry missing → devkit install beads --claude
+serena   FAIL  binary missing           → devkit install serena
 ```
 
 ### B9. `--dry-run`
 
-Tüm komutlarda aynı sözleşme: hiçbir komut yürütülmez, hiçbir dosya yazılmaz, `[plan]` satırları basılır.
+One contract for every command: nothing is run, nothing is written, `[plan]` lines are printed.
 
-| Komut | `--dry-run` ne yapar |
+| Command | What `--dry-run` does |
 |---|---|
-| `install` | Kurulacak araçları, yazılacak anahtarları ve `.gitignore` satırlarını gösterir. |
-| `uninstall` | Silinecek anahtarları ve ignore bloğunu gösterir. |
-| `doctor` | Çalışacak kontrolleri listeler (özellikle `--deep`), çalıştırmaz. |
+| `install` | Shows the tools to install, the keys to write and the `.gitignore` lines. |
+| `uninstall` | Shows the keys and the ignore block that would be removed. |
+| `doctor` | Lists the checks that would run (especially `--deep`) without running them. |
 
-Örnek:
+Example:
 
 ```
-[plan] beads   araç: command -v bd; bd --version
-[plan] beads   opencode: ~/.config/opencode/opencode.json içinde mcp.beads okunur
-[plan] beads   deep: launch-mcp beads başlatılır (zaman aşımı 10 sn)
-[plan] gitignore: ./.gitignore içinde .serena/cache/ ignore ediliyor mu (git check-ignore)
+[plan] beads   tool: command -v bd; bd --version
+[plan] beads   opencode: read mcp.beads in ~/.config/opencode/opencode.json
+[plan] beads   deep: start launch-mcp beads (10 s timeout)
+[plan] gitignore: check whether .serena/cache/ is ignored in ./.gitignore (git check-ignore)
 ```
 
-Uygulama: `lib/common.sh` içindeki tek `run` sarmalayıcısı. `DRY_RUN=1` iken komutu çalıştırmaz, basar. Tüm pack'ler yan etkili komutları buradan geçirir. Dry-run'da dosya sistemi ve PATH değişmediğini doğrulayan bir shell testi yazılır.
+Implementation: a single `run` wrapper in `lib/common.sh`. With `DRY_RUN=1` it prints the command instead of running it. Every pack sends its side-effecting commands through it. A shell test verifies that the filesystem and PATH are unchanged after a dry run.
 
 ### B10. `list`
 
-Pack'leri, kurulu sürümü, tespit edilen ajan kayıtlarını ve kapsamı tablo olarak gösterir (`--json` destekli).
+Shows packs, installed version, detected agent entries and scope as a table (supports `--json`).
 
-### B11. Teknik kararlar
+### B11. Technical decisions
 
-- Yalnızca `sh`/bash. JSON düzenleme için `jq` bağımlılığı önerilir. TOML (Codex) için güvenli bir ekle/çıkar yardımcısı `lib/config.sh` içinde yazılır.
-- Her yazma yedekli ve idempotent. `set -euo pipefail` ve temiz çıkış kodları.
-- Şablonlar pack'in yanında: `templates/<pack>/{opencode,claude,codex}.tmpl`. Ajan farkı tek yerde yönetilir. Yeni ajan eklemek `lib/agents.sh` içine yeni bir yazıcı eklemek demek.
-- Test: `shellcheck` temiz, `test/` altında `--dry-run` ve idempotentlik testleri, geçici HOME dizininde kurulum testi.
-- Platform: macOS (Homebrew) varsayımı.
+- `sh`/bash only. A `jq` dependency is recommended for JSON editing. A safe add/remove helper for TOML (Codex) lives in `lib/config.sh`.
+- Every write is backed up and idempotent. `set -euo pipefail` and clean exit codes.
+- Templates sit next to the pack: `templates/<pack>/{opencode,claude,codex}.tmpl`. Per-agent differences are managed in one place. Adding a new agent means adding a writer to `lib/agents.sh`.
+- Tests: `shellcheck` clean, `--dry-run` and idempotency tests under `test/`, an install test in a temporary HOME.
+- Platform: macOS (Homebrew) assumed.
 
-### B12. Uygulama sırası
+### B12. Implementation order
 
-1. İskele: `devkit`, `lib/common.sh` (log, `run`, dry-run, yedek), `help`.
-2. `lib/agents.sh` ve `lib/config.sh`: yolları ve yazıcıları, opencode ile başla.
-3. `ctx` ve `rtk` pack'leri (global, basit).
-4. `list` ve `doctor` (araç + ajan katmanları).
-5. `beads` ve `serena` (proje kapsamı, `.gitignore` mantığı).
-6. `basic-memory` pack'i.
+1. Skeleton: `devkit`, `lib/common.sh` (logging, `run`, dry-run, backup), `help`.
+2. `lib/agents.sh` and `lib/config.sh`: paths and writers, starting with opencode.
+3. `ctx` and `rtk` packs (global, simple).
+4. `list` and `doctor` (tool + agent layers).
+5. `beads` and `serena` (project scope, `.gitignore` logic).
+6. `basic-memory` pack.
 7. `uninstall`.
-8. Claude ve Codex yazıcıları.
-9. `--deep`, `--json`, testler, README.
+8. Claude and Codex writers.
+9. `--deep`, `--json`, tests, README.
 
 ---
 
-## Açık sorular ve önerilen varsayılanlar
+## Open questions and suggested defaults
 
-| # | Soru | Önerim |
+| # | Question | Suggestion |
 |---|---|---|
-| 1 | Claude eklentileri de kopyalansın mı, klasör adları kısalsın mı? | Evet, evet. |
-| 2 | Ajan bayrağı yoksa sadece araç mı kurulsun? | Evet. |
-| 3 | `beads` ve `serena` varsayılan proje kapsamlı mı? | Evet. |
-| 4 | `.beads/` ve `.serena/project.yml` commit edilsin, cache ignore edilsin mi? | Evet. |
-| 5 | Proje yapılandırma dosyaları (`opencode.json` vb.) git'e girsin mi? | Dokunma, sadece listele. |
-| 6 | `jq` bağımlılığı kabul mü? | Evet. |
-| 7 | Sadece macOS mı, Linux da mı? | Önce macOS. |
-| 8 | `doctor --fix` ilk sürümde olmasın mı? | Olmasın. |
-| 9 | `--deep` varsayılan kapalı mı? | Kapalı. |
-| 10 | `beads` için `~/.config/agent-tools/launch-mcp` devkit'in parçası mı? | Önce incelenecek. |
-| 11 | Her aracın proje içinde gerçekte ne ürettiği (`.rtk`, `.context-mode` vb.) | Uygulamadan önce doğrulanacak, şu an tahmin. |
+| 1 | Copy the Claude plugins too, and shorten folder names? | Yes, yes. |
+| 2 | Install only the tool when no agent flag is given? | Yes. |
+| 3 | Are `beads` and `serena` project-scoped by default? | Yes. |
+| 4 | Commit `.beads/` and `.serena/project.yml`, ignore the cache? | Yes. |
+| 5 | Should project config files (`opencode.json` etc.) go into git? | Leave alone, only list them. |
+| 6 | Is the `jq` dependency acceptable? | Yes. |
+| 7 | macOS only, or Linux too? | macOS first. |
+| 8 | Leave `doctor --fix` out of the first version? | Leave it out. |
+| 9 | Is `--deep` off by default? | Off. |
+| 10 | Is `~/.config/agent-tools/launch-mcp` part of devkit for `beads`? | Needs inspection first. |
+| 11 | What each tool actually creates inside a project (`.rtk`, `.context-mode`, etc.) | Verify before implementing, currently a guess. |
