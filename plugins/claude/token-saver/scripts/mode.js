@@ -7,17 +7,19 @@
  */
 const { FEATURES, setFeature, status, contextConfig, setContext } = require('./lib/settings');
 
+let tx = (key) => key; // set in run(), once the language is known
+
 function renderContext() {
   const c = contextConfig();
   return (
-    `${c.enabled ? 'open ' : 'close'}  context  at ${c.threshold}% of the window: ${c.mode === 'compact' ? 'auto-compact' : 'warn only'}` +
-    `${c.forced ? '  (forced by env)' : ''}`
+    `${c.enabled ? 'open ' : 'close'}  ${tx('contextLine', { threshold: c.threshold, mode: tx(c.mode === 'compact' ? 'modeCompact' : 'modeWarn') })}` +
+    `${c.forced ? tx('forced') : ''}`
   );
 }
 
 function render() {
   return [
-    ...status().map((f) => `${f.on ? 'open ' : 'close'}  ${f.name.padEnd(9)}${f.what}${f.source === 'env' ? '  (forced by env)' : ''}`),
+    ...status().map((f) => `${f.on ? 'open ' : 'close'}  ${f.name.padEnd(9)}${tx(`feature.${f.name}`)}${f.source === 'env' ? tx('forced') : ''}`),
     renderContext(),
   ].join('\n');
 }
@@ -38,7 +40,7 @@ function context(args) {
   else if (a === 'compact' || a === 'warn') setContext({ mode: a });
   else {
     const t = parseThreshold(a);
-    if (t === null) return 'Use: context 0.70 (30-95%) | compact | warn | on | off';
+    if (t === null) return tx('contextUse');
     setContext({ threshold: t, enabled: true });
   }
   return renderContext();
@@ -48,17 +50,23 @@ function main(argv) {
   const [name, action] = argv;
   if (!name || name === 'status') return render();
   if (name === 'context') return context(argv.slice(1));
-  if (!FEATURES[name]) return `Unknown feature "${name}". Features: ${Object.keys(FEATURES).join(', ')}.`;
+  if (!FEATURES[name]) return tx('unknownFeature', { name, list: Object.keys(FEATURES).join(', ') });
   if (!action || action === 'status') return render();
-  if (!['open', 'close', 'on', 'off'].includes(action)) return `Use: ${name} open | close`;
+  if (!['open', 'close', 'on', 'off'].includes(action)) return tx('useOpenClose', { name });
   setFeature(name, action === 'open' || action === 'on');
   const forced = status().find((f) => f.name === name);
-  const note = forced.source === 'env' ? `\nNote: ${FEATURES[name].env} is set in the environment and overrides this.` : '';
-  return `${name}: ${action === 'open' || action === 'on' ? 'open' : 'closed'}${note}\n${render()}`;
+  const note = forced.source === 'env' ? `\n${tx('envNote', { env: FEATURES[name].env })}` : '';
+  return `${name}: ${tx(action === 'open' || action === 'on' ? 'stateOpen' : 'stateClosed')}${note}\n${render()}`;
 }
 
-try {
-  console.log(main(process.argv.slice(2)));
-} catch (e) {
-  console.log(`token-saver: ${e.message}`);
+async function run() {
+  const { detectLang } = await import('./lib/devkit-env.mjs');
+  const { modeText } = await import('./lib/mode-text.mjs');
+  tx = modeText(detectLang(['en', 'tr']));
+  try {
+    console.log(main(process.argv.slice(2)));
+  } catch (e) {
+    console.log(tx('failed', { message: e.message }));
+  }
 }
+run();

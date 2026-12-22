@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin/tui";
+import { t } from "./i18n.js";
 import {
   DEFAULT_GROUP,
   validateGroupName,
@@ -8,20 +9,19 @@ import {
 
 type Dialog = Plugin.Context["ui"]["dialog"];
 
-const USAGE =
-  "Use /ssh add group <name>, /ssh group add <server> [name], /ssh group remove <server> or /ssh group delete <name>.";
+const usage = () => t("group.usage");
 
 // Default section first, then groups in creation order.
 export function groupSections(profiles: Profile[], groups: string[]) {
   return [undefined, ...groups].map((group) => ({
-    title: group ?? "Default",
+    title: group ?? t("group.default"),
     profiles: profiles.filter((p) => p.group === group),
   }));
 }
 
 export async function createGroup(dialog: Dialog, vault: Vault, input = "") {
   const name = (
-    input || (await dialog.prompt({ title: "New SSH group name" }))
+    input || (await dialog.prompt({ title: t("group.newName") }))
   )?.trim();
   if (name === undefined) return;
   validateGroupName(name);
@@ -32,16 +32,16 @@ export async function createGroup(dialog: Dialog, vault: Vault, input = "") {
 function assign(vault: Vault, alias: string, group: string | undefined) {
   vault.assignGroup(alias, group);
   const saved = vault.get(alias);
-  return `#${saved.id} · ${alias} → ${saved.group ?? "Default"}`;
+  return `#${saved.id} · ${alias} → ${saved.group ?? t("group.default")}`;
 }
 
 export async function moveToGroup(dialog: Dialog, vault: Vault, alias: string) {
   const selection = await dialog.select({
-    title: `Group for ${alias}`,
+    title: t("group.forAlias", { alias }),
     options: [
       ...vault.groups().map((g) => ({ title: g, value: `group:${g}` })),
-      { title: "Default (no group)", value: "+default" },
-      { title: "+ New group", value: "+new" },
+      { title: t("group.noGroup"), value: "+default" },
+      { title: t("group.newGroup"), value: "+new" },
     ],
   });
   if (!selection) return;
@@ -69,10 +69,10 @@ function addToGroup(dialog: Dialog, vault: Vault, target: string) {
 
 async function deleteGroup(dialog: Dialog, vault: Vault, input: string) {
   const group = vault.findGroup(input);
-  if (!group) throw new Error("Unknown group. Use /ssh list.");
+  if (!group) throw new Error(t("group.unknown"));
   const confirmed = await dialog.confirm({
-    title: `Delete group ${group}?`,
-    message: "Its servers are kept and move to the default section.",
+    title: t("group.deleteTitle", { group }),
+    message: t("group.deleteMessage"),
   });
   if (!confirmed) return;
   vault.removeGroup(group);
@@ -98,10 +98,10 @@ export async function runGroupCommand(
     const name = await createGroup(dialog, vault, argument);
     return name === undefined ? undefined : `Group ${name} created`;
   }
-  if (!argument) throw new Error(USAGE);
+  if (!argument) throw new Error(usage());
   if (verb === "add") return addToGroup(dialog, vault, argument);
   if (verb === "remove")
     return assign(vault, vault.resolve(argument).name, undefined);
   if (verb === "delete") return deleteGroup(dialog, vault, argument);
-  throw new Error(USAGE);
+  throw new Error(usage());
 }

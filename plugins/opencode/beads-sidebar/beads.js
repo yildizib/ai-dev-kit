@@ -5,6 +5,8 @@ import { link, lstat, mkdir, open, readFile, readdir, realpath, stat, unlink } f
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import { promisify } from "node:util"
+import { resolveTool } from "./devkit-env.js"
+import { t } from "./i18n.js"
 
 const run = promisify(execFile)
 const mirrorPath = ".engineering-skills-lab/beads-mirror/local"
@@ -58,8 +60,16 @@ async function project(directory, signal) {
   }
 }
 
+function bdPath() {
+  try {
+    return resolveTool("bd")
+  } catch (error) {
+    if (error.code === "ERR_TOOL_NOT_FOUND") throw new Error(t("error.bdMissing"))
+    throw error
+  }
+}
 async function bd(cwd, signal, ...args) {
-  const { stdout } = await run("/opt/homebrew/bin/bd", ["--sandbox", "--readonly", "-C", cwd, "--json", ...args], {
+  const { stdout } = await run(bdPath(), ["--sandbox", "--readonly", "-C", cwd, "--json", ...args], {
     cwd, signal, env: localEnv(), timeout: 8000, maxBuffer: 16 * 1024 * 1024,
   })
   return JSON.parse(stdout) ?? []
@@ -231,52 +241,54 @@ export async function activationTarget(directory, signal) {
 
 export async function enableBeads(directory, expectedRoot, signal) {
   const target = await activationTarget(directory, signal)
-  if (!target || target.root !== expectedRoot) throw new Error("Proje dizini değişti")
+  if (!target || target.root !== expectedRoot) throw new Error(t("error.projectChanged"))
   if (target.existing || await workspace(directory, signal)) return
   const prefix = target.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "bd"
-  await run("/opt/homebrew/bin/bd", [
+  await run(bdPath(), [
     "init", "--non-interactive", "--init-if-missing", "--skip-hooks", "--skip-agents", "--prefix", prefix,
   ], { cwd: target.root, env: localEnv(), signal, timeout: 60000 })
 }
 
 const states = {
-  "Devam eden": ["[o]", "#facc15"],
-  "Hazır": ["[ ]", null],
-  "Bekliyor": ["[ ]", "#94a3b8"],
-  "Engelli": ["[!]", "#fb923c"],
-  "Hata": ["[!]", "#f87171"],
-  "Diğer": ["[-]", "#94a3b8"],
-  "İptal": ["[X]", "#f87171"],
-  "Tamamlanan": ["[√]", "#4ade80"],
+  in_progress: ["[o]", "#facc15"],
+  ready: ["[ ]", null],
+  waiting: ["[ ]", "#94a3b8"],
+  blocked: ["[!]", "#fb923c"],
+  failed: ["[!]", "#f87171"],
+  other: ["[-]", "#94a3b8"],
+  cancelled: ["[X]", "#f87171"],
+  done: ["[√]", "#4ade80"],
 }
+/** Display name of a category id in the active language. */
+export const stateLabel = category => t(`state.${category}`)
 
 function categoryOf(issue, blocked, ready) {
-  if (["failed", "fail", "error"].includes(issue.status)) return "Hata"
-  if (["cancelled", "canceled"].includes(issue.status)) return "İptal"
+  if (["failed", "fail", "error"].includes(issue.status)) return "failed"
+  if (["cancelled", "canceled"].includes(issue.status)) return "cancelled"
   if (issue.status === "closed") {
-    if (/^(?:fail(?:ed)?|error|hata)(?:$|[\s:.,-])/i.test(issue.close_reason?.trim())) return "Hata"
+    if (/^(?:fail(?:ed)?|error|hata)(?:$|[\s:.,-])/i.test(issue.close_reason?.trim())) return "failed"
     return /^(?:[iİ]ptal|cancel(?:led|ed)?)(?:$|[\s:.,-])/iu.test(issue.close_reason?.trim())
-      ? "İptal" : "Tamamlanan"
+      ? "cancelled" : "done"
   }
-  if (issue.status === "blocked") return "Engelli"
-  if (issue.status === "in_progress") return "Devam eden"
-  if (issue.status === "open" && blocked.has(issue.id)) return "Bekliyor"
-  return ready.has(issue.id) ? "Hazır" : "Diğer"
+  if (issue.status === "blocked") return "blocked"
+  if (issue.status === "in_progress") return "in_progress"
+  if (issue.status === "open" && blocked.has(issue.id)) return "waiting"
+  return ready.has(issue.id) ? "ready" : "other"
 }
 
 export async function loadDetails(directory, issue, signal) {
   const source = await workspace(directory, signal)
-  if (!source) throw new Error("Beads kaynağı bulunamadı")
+  if (!source) throw new Error(t("error.noSource"))
   const [item] = await bd(source.directory, signal, "show", issue.id)
-  if (!item) throw new Error("Görev bulunamadı")
+  if (!item) throw new Error(t("error.noTask"))
   return [
     item.title,
-    `${issue.category} · P${item.priority} · ${item.issue_type}`,
-    item.assignee && `Atanan: ${item.assignee}`,
-    issue.blockers.length > 0 && `Beklediği: ${issue.blockers.join(", ")}`,
-    `\n${item.description?.trim() || "Açıklama yok."}`,
-    item.notes && `\nNotlar: ${item.notes}`,
-    item.close_reason && `\nKapanış: ${item.close_reason}`,
+    `${stateLabel(issue.category)} · P${item.priority} · ${item.issue_type}`,
+    item.assignee && t("detail.assignee", { value: item.assignee }),
+    issue.blockers.length > 0 && t("detail.blockedBy", { value: issue.blockers.join(", ") }),
+    `\n${item.description?.trim() || t("detail.noDescription")}`,
+    item.notes && `\n${t("detail.notes", { value: item.notes })}`,
+    item.close_reason && `\n${t("detail.closeReason", { value: item.close_reason })}`,
   ].filter(Boolean).join("\n")
 }
 
@@ -323,8 +335,8 @@ export function orderIssues(issues, blocked, ready, previous = []) {
     const category = categoryOf(issue, blocked, ready)
     const [mark, color] = states[category]
     const activity = activityTime(issue, category, prior, observed)
-    const planned = ["Bekliyor", "Hazır", "Diğer"].includes(category)
-    const worked = !planned && category !== "İptal"
+    const planned = ["waiting", "ready", "other"].includes(category)
+    const worked = !planned && category !== "cancelled"
     return { ...issue, category, mark, color, activity, worked, blockers: blocked.get(issue.id) ?? [] }
   }).sort((a, b) =>
     b.activity - a.activity || a.priority - b.priority || a.id.localeCompare(b.id)
@@ -339,8 +351,8 @@ export async function loadBoard(directory, signal, previous = []) {
   const blocked = new Map((await bd(cwd, signal, "blocked")).map(i => [i.id, i.blocked_by ?? []]))
   const ready = new Set((await bd(cwd, signal, "ready", "--brief", "--limit", "0")).map(i => i.id))
   const items = orderIssues(issues, blocked, ready, previous)
-  const done = items.filter(item => item.category === "Tamamlanan").length
-  const cancelled = items.filter(item => item.category === "İptal").length
+  const done = items.filter(item => item.category === "done").length
+  const cancelled = items.filter(item => item.category === "cancelled").length
   const preview = items.slice(0, 25)
   return { projectName: source.projectName, items, preview, done, cancelled, total: issues.length - cancelled }
 }

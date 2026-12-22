@@ -112,3 +112,16 @@ test('the detail pane breaks usage down by tool, MCP server and skill, and switc
     await ui.unmount()
   }
 })
+test('with the Turkish language option the pane is in Turkish', { options: { lang: 'tr' } }, async ($, on) => {
+  on('process.hookEnv', () => ({
+    value: { CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_PROJECT_DIR: '/p', CLAUDE_PLUGIN_DATA: '/data' },
+  }))
+  on('fs.stat', () => ({ value: { kind: 'file', size: LOG.length, mtimeMs: 0, isLink: false } }))
+  on('fs.read', (_, e: any) => ({ value: String(e.path).endsWith('usage.json') ? USAGE : LOG }))
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /Bu oturum/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Tüm projeler \(2 oturum\)/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /~13\.0k token tasarruf edildi/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /log katlama \(1×\)/ })).toBeTruthy()
+  await ui.unmount()
+})

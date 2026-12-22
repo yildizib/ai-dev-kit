@@ -4,6 +4,7 @@ import { createSignal } from "solid-js";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { manager } from "./rpc.ts";
+import { t } from "./i18n.js";
 import {
   createGroup,
   groupSections,
@@ -69,32 +70,28 @@ async function credentials(
   dialog: Dialog,
   old?: Auth,
 ): Promise<Auth | undefined> {
-  const password = await secret(
-    dialog,
-    "SSH password (leave blank for key, agent or other options)",
-  );
+  const password = await secret(dialog, t("prompt.sshPassword"));
   if (password === undefined) return;
   if (password) return { type: "password", password };
   const type = await dialog.select({
-    title: "Authentication",
+    title: t("prompt.authentication"),
     options: [
-      { title: "Enter password", value: "password" },
-      { title: "Private key file", value: "key" },
-      { title: "SSH agent", value: "agent" },
-      ...(old ? [{ title: "Keep current credentials", value: "keep" }] : []),
+      { title: t("auth.password"), value: "password" },
+      { title: t("auth.key"), value: "key" },
+      { title: t("auth.agent"), value: "agent" },
+      ...(old ? [{ title: t("auth.keep"), value: "keep" }] : []),
     ],
   });
   if (type === "keep") return old;
   if (type === "agent") return { type };
   if (type === "password") {
-    const password = await secret(dialog, "SSH password");
-    if (password === "")
-      throw new Error("Password is empty. Profile not saved.");
+    const password = await secret(dialog, t("prompt.password"));
+    if (password === "") throw new Error(t("error.passwordEmpty"));
     if (password) return { type, password };
   }
   if (type === "key") {
     const path = await dialog.prompt({
-      title: "Local private key file",
+      title: t("prompt.keyFile"),
       placeholder: "~/.ssh/id_ed25519",
     });
     if (!path) return;
@@ -102,7 +99,7 @@ async function credentials(
       path.replace(/^~\//, homedir() + "/"),
       "utf8",
     );
-    const passphrase = await secret(dialog, "Passphrase (Enter if none)");
+    const passphrase = await secret(dialog, t("prompt.passphrase"));
     if (passphrase !== undefined)
       return { type, privateKey, passphrase: passphrase || undefined };
   }
@@ -113,24 +110,24 @@ export async function edit(dialog: Dialog, vault: Vault, old?: Profile) {
     old?.name ??
     (
       await dialog.prompt({
-        title: "SSH alias (1–100: A–Z, a–z, 0–9, space, - or _)",
+        title: t("prompt.alias"),
       })
     )?.trim();
   if (name === undefined) return;
   if (!old) validateAlias(name);
   if (!old && vault.list().some((p) => p.name === name))
-    throw new Error("Alias already exists.");
+    throw new Error(t("error.aliasExists"));
   const host = (
-    await dialog.prompt({ title: "Host or IP", value: old?.host })
+    await dialog.prompt({ title: t("prompt.host"), value: old?.host })
   )?.trim();
   if (!host) return;
   const port = await dialog.prompt({
-    title: "Port",
+    title: t("prompt.port"),
     value: String(old?.port ?? 22),
   });
   if (!port) return;
   const username = (
-    await dialog.prompt({ title: "Username", value: old?.username })
+    await dialog.prompt({ title: t("prompt.username"), value: old?.username })
   )?.trim();
   if (!username) return;
   const target = { name, host, port: Number(port), username };
@@ -152,28 +149,28 @@ export async function edit(dialog: Dialog, vault: Vault, old?: Profile) {
 async function configureSudo(dialog: Dialog, vault: Vault, profile: Profile) {
   const current = profile.sudo
     ? profile.sudo.type === "password"
-      ? "custom password"
-      : "passwordless"
+      ? t("sudo.customPassword")
+      : t("sudo.passwordless")
     : profile.auth.type === "password"
-      ? "SSH password"
-      : "passwordless";
+      ? t("sudo.sshPassword")
+      : t("sudo.passwordless");
   const mode = await dialog.select({
-    title: `Sudo · ${profile.name} (currently ${current})`,
+    title: t("sudo.title", { name: profile.name, current }),
     options: [
       ...(profile.auth.type === "password"
-        ? [{ title: "Use SSH password", value: "ssh" }]
+        ? [{ title: t("sudo.useSsh"), value: "ssh" }]
         : []),
-      { title: "Set separate sudo password", value: "password" },
-      { title: "Passwordless only", value: "passwordless" },
+      { title: t("sudo.setPassword"), value: "password" },
+      { title: t("sudo.passwordlessOnly"), value: "passwordless" },
     ],
   });
   if (!mode) return false;
   let sudo: Profile["sudo"];
   if (mode === "password") {
-    const password = await secret(dialog, "Sudo password");
+    const password = await secret(dialog, t("sudo.prompt"));
     if (password === undefined) return false;
     if (!password || /[\0\r\n]/.test(password))
-      throw new Error("Enter a non-empty, single-line sudo password.");
+      throw new Error(t("sudo.invalid"));
     sudo = { type: "password", password };
   } else if (mode === "passwordless") sudo = { type: "passwordless" };
   vault.change(profile.name, profile.revision, { ...profile, sudo });
@@ -189,9 +186,9 @@ export async function run(ctx: Plugin.Context, vault: Vault, input = "") {
   async function verified(alias: string, recheck = false) {
     const profile = vault.get(alias);
     if (profile.fingerprint && !recheck) return profile;
-    ctx.ui.toast.show({ message: `Checking host key for ${alias}…` });
+    ctx.ui.toast.show({ message: t("hostKey.checking", { alias }) });
     const result = await verifyHost(vault, profile, (message) =>
-      dialog.confirm({ title: "Verify SSH host key", message }),
+      dialog.confirm({ title: t("hostKey.verify"), message }),
     );
     if (result && result.revision !== profile.revision)
       await call("invalidate", alias);
@@ -217,27 +214,29 @@ export async function run(ctx: Plugin.Context, vault: Vault, input = "") {
     const profiles = vault.list();
     const groups = vault.groups();
     const selection = await dialog.select({
-      title: "SSH Manager",
+      title: t("menu.title"),
       options: [
         ...groupSections(profiles, groups).flatMap((section) =>
           section.profiles.map((p) => ({
             title: `#${p.id} · ${p.name}`,
             value: `profile:${p.name}`,
             description: `${p.username}@${p.host}:${p.port}`,
-            footer: p.fingerprint ? p.auth.type : `${p.auth.type} · unverified`,
+            footer: p.fingerprint
+              ? p.auth.type
+              : t("menu.unverified", { method: p.auth.type }),
             category: groups.length ? section.title : undefined,
           })),
         ),
-        { title: "+ Add server", value: "+add" },
-        { title: "+ Add group", value: "+group" },
-        { title: "Session status", value: "+status" },
-        { title: "Disconnect all", value: "+disconnect" },
+        { title: t("menu.addServer"), value: "+add" },
+        { title: t("menu.addGroup"), value: "+group" },
+        { title: t("menu.status"), value: "+status" },
+        { title: t("menu.disconnectAll"), value: "+disconnect" },
       ],
     });
     if (!selection) return;
     if (selection === "+group") {
       const created = await createGroup(dialog, vault);
-      return regrouped(created && `Group ${created} created`);
+      return regrouped(created && t("group.created", { name: created }));
     }
     if (selection.startsWith("+")) {
       action = selection.slice(1);
@@ -264,9 +263,8 @@ export async function run(ctx: Plugin.Context, vault: Vault, input = "") {
     }
   }
   if (["use", "status", "disconnect"].includes(action)) {
-    if (!session) throw new Error("Open a conversation first.");
-    if (action === "use" && !name)
-      throw new Error("Use /ssh use <number or alias>.");
+    if (!session) throw new Error(t("error.noSession"));
+    if (action === "use" && !name) throw new Error(t("error.useUsage"));
     if (action === "use" && !(await verified(name))) return;
     return call(action, name);
   }
@@ -276,36 +274,36 @@ export async function run(ctx: Plugin.Context, vault: Vault, input = "") {
       vault,
       action === "edit" ? vault.get(name) : undefined,
     );
-    if (!changed) return "Cancelled. Profile not saved.";
+    if (!changed) return t("profile.cancelled");
     name = changed;
     const id = vault.get(name).id;
     await call("invalidate", name);
     if (
       !(await dialog.confirm({
-        title: `#${id} · ${name} saved`,
-        message: `Saved locally. Test the SSH connection now? You can also run /ssh test ${id} later.`,
-        label: { confirm: "Test now", cancel: "Later" },
+        title: t("profile.saved", { id, name }),
+        message: t("profile.testQuestion", { id }),
+        label: { confirm: t("profile.testNow"), cancel: t("profile.later") },
       }))
     )
-      return `#${id} · ${name} saved`;
+      return t("profile.saved", { id, name });
     action = "test";
   }
   if (action === "test") {
     const profile = await verified(name, true);
-    if (!profile) return "Profile saved. Connection test cancelled.";
+    if (!profile) return t("profile.testCancelled");
     (await connect(profile)).end();
-    return `Connected to #${profile.id} · ${name}`;
+    return t("profile.connected", { id: profile.id, name });
   } else {
     const profile = action === "key" ? await verified(name) : vault.get(name);
     if (!profile) return;
     if (action === "sudo") {
-      if (!(await configureSudo(dialog, vault, profile))) return "Cancelled.";
+      if (!(await configureSudo(dialog, vault, profile)))
+        return t("action.cancelled");
     } else if (action === "remove") {
       if (
         !(await dialog.confirm({
-          title: `Delete #${profile.id} · ${name}?`,
-          message:
-            "Remove the local profile and its credentials. Remote authorized keys are not removed.",
+          title: t("delete.title", { id: profile.id, name }),
+          message: t("delete.message"),
         }))
       )
         return;
@@ -313,17 +311,16 @@ export async function run(ctx: Plugin.Context, vault: Vault, input = "") {
     } else if (action === "key") {
       if (
         !(await dialog.confirm({
-          title: `Install Ed25519 key on ${name}?`,
-          message:
-            "Append a public key to authorized_keys. After a successful new login, replace this profile's credentials with the generated private key.",
+          title: t("install.title", { name }),
+          message: t("install.message"),
         }))
       )
         return;
       vault.change(name, profile.revision, await installKey(profile));
-    } else throw new Error("Use /ssh to choose an action.");
+    } else throw new Error(t("error.useSsh"));
   }
   await call("invalidate", name);
-  return `${name}: ${action} complete`;
+  return t("action.complete", { name, action });
 }
 
 export default Plugin.define({
@@ -335,7 +332,7 @@ export default Plugin.define({
       commands: [
         {
           id: "ssh.manager",
-          title: "Manage SSH connections",
+          title: t("command.title"),
           palette: true,
           slash: { name: "ssh", arguments: true },
           async run(input) {
@@ -344,9 +341,8 @@ export default Plugin.define({
               if (message) ctx.ui.toast.show({ message, variant: "success" });
             } catch (e) {
               await ctx.ui.dialog.alert({
-                title: "SSH Manager",
-                message:
-                  e instanceof Error ? e.message : "SSH operation failed.",
+                title: t("menu.title"),
+                message: e instanceof Error ? e.message : t("error.failed"),
               });
             }
           },

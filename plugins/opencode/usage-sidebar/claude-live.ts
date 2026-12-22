@@ -2,6 +2,8 @@ import { spawn } from "node:child_process"
 import { tmpdir } from "node:os"
 import { createInterface } from "node:readline"
 import { readClaudeUsage, saveClaudeUsage } from "./claude.ts"
+import { resolveTool } from "./devkit-env.js"
+import { t } from "./i18n.js"
 import { claudeWindows, type Snapshot } from "./usage.ts"
 
 const args = [
@@ -23,7 +25,7 @@ export function statusLineLimits(response: unknown) {
 }
 
 /** Asks Claude Code for the current quota. Sends no prompt, so no model is called. */
-export function queryClaudeUsage(command = "claude", commandArgs = args, timeoutMs = 8000) {
+export function queryClaudeUsage(command = resolveTool("claude"), commandArgs = args, timeoutMs = 8000) {
   return new Promise<unknown>((resolve, reject) => {
     const child = spawn(command, commandArgs, { cwd: tmpdir(), stdio: ["pipe", "pipe", "ignore"] })
     const lines = createInterface({ input: child.stdout })
@@ -72,7 +74,7 @@ export async function currentClaudeUsage(query: () => Promise<unknown> = queryCl
     // Fall back to the last saved report, marked as stale below.
   }
   const saved = await readClaudeUsage(directory)
-  return saved.windows.length ? { ...saved, notice: "  Canlı veri alınamadı, son kayıt" } : saved
+  return saved.windows.length ? { ...saved, notice: t("notice.claudeStale") } : saved
 }
 
 const shareMs = 10_000

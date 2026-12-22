@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Rule } from '../types'
+import { setLang, t } from './i18n'
 
 const PANE = 'mask'
 const STORE_KEY = 'rules'
@@ -25,14 +26,14 @@ export const parseEntry = (raw: string): Rule | string => {
   const i = text.indexOf('->')
   const from = (i < 0 ? text : text.slice(0, i)).trim()
   const to = (i < 0 ? '' : text.slice(i + 2).trim()) || '[MASKED:TERM]'
-  if (!from) return 'boş kural'
+  if (!from) return t('rule.empty')
   const m = /^\/(.+)\/([a-z]*)$/.exec(from)
   if (m === null) return { kind: 'term', from, to }
   try {
     const re = new RegExp(m[1] ?? '', 'u')
-    if (re.test('')) return 'desen boş metinle eşleşiyor'
+    if (re.test('')) return t('rule.matchesEmpty')
   } catch (err) {
-    return `geçersiz desen: ${(err as Error).message}`
+    return t('rule.invalidPattern', { message: (err as Error).message })
   }
   return { kind: 'pattern', from, to }
 }
@@ -49,7 +50,33 @@ const compile = (r: Rule): RegExp | undefined => {
   }
 }
 
-const SECRET_FILE = /(^|\/)(\.env(\.[\w.-]+)?|id_(rsa|ed25519|ecdsa)|[^/]*\.pem|[^/]*\.p12|credentials\.json|\.npmrc|\.netrc)$/
+const SECRET_FILE =
+  /(^|\/)(\.env(\.[\w.-]+)?|id_(rsa|dsa|ed25519|ecdsa)|[^/]*\.(pem|p12|pfx|key|p8|jks|keystore)|credentials(\.json)?|\.npmrc|\.netrc|\.pgpass|\.git-credentials|kubeconfig)$/i
+// Best effort: looks at every word of a shell command, so `cat ~/.npmrc` or `cp key.pem x` are caught too.
+const touchesSecretFile = (command: string): boolean =>
+  command.split(/[\s"'=;|&()<>`$]+/).some(word => word !== '' && SECRET_FILE.test(word))
+
+// For a Grep "glob" filter: the same names as SECRET_FILE, written as patterns (".env*", "*.pem").
+const SECRET_GLOB =
+  /(\.env|id_(rsa|dsa|ed25519|ecdsa)|\.(pem|p12|pfx|key|p8|jks|keystore)\b|credentials|\.npmrc|\.netrc|\.pgpass|\.git-credentials|kubeconfig)/i
+
+// The real path behind a symlink, or undefined when it cannot be resolved (then only the given name counts).
+const resolveLink = async ($: EngineInterface, path: string): Promise<string | undefined> => {
+  try {
+    const r = await $.process.run(['realpath', path], { timeoutMs: 3000 })
+    const out = typeof r.stdout === 'string' ? r.stdout.trim() : ''
+    return r.exitCode === 0 && out !== '' ? out : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// A symlink with an innocent name can point at a secret file, so the resolved path is checked too.
+const guard = async ($: EngineInterface, path: string) => {
+  if (SECRET_FILE.test(path)) return { deny: t('deny.secretFile', { path }) }
+  const real = await resolveLink($, path)
+  return real !== undefined && SECRET_FILE.test(real) ? { deny: t('deny.secretFile', { path }) } : undefined
+}
 
 const luhn = (digits: string): boolean => {
   let sum = 0
@@ -237,14 +264,14 @@ export const add = async ($: EngineInterface, entry: string): Promise<string> =>
   if (typeof rule === 'string') return `mask: ${rule}`
   const list = (await stored($)).filter(r => r.from.toLowerCase() !== rule.from.toLowerCase())
   await save($, [...list, rule])
-  return `mask: eklendi → ${rule.from} → ${rule.to}`
+  return t('rule.added', { from: rule.from, to: rule.to })
 }
 export const remove = async ($: EngineInterface, index: number): Promise<string> => {
   const list = await stored($)
-  if (!Number.isInteger(index) || index < 1 || index > list.length) return 'mask: böyle bir kural yok'
+  if (!Number.isInteger(index) || index < 1 || index > list.length) return t('rule.noSuchRule')
   const [gone] = list.splice(index - 1, 1)
   await save($, list)
-  return `mask: silindi → ${gone?.from ?? ''}`
+  return t('rule.removed', { from: gone?.from ?? '' })
 }
 
 // --- Dosya taraması (docx / xlsx / pptx / csv / txt): maskelenemez, yalnızca uyarır ---
@@ -297,6 +324,18 @@ const countTags = (masked: string): string => {
 // '' = temiz ya da taranamadı; aksi halde kısa özet (değerler asla yazılmaz)
 // --- Yerel LLM (isteğe bağlı): Ollama, yalnızca 127.0.0.1 ---
 export type Ner = { on: boolean; model: string; system: string }
+export type OllamaState = 'ready' | 'down' | 'model-missing' | 'unknown'
+// Quick check of the local Ollama server; never blocks masking, which falls back to the rules.
+export const ollamaState = async ($: EngineInterface, model: string): Promise<OllamaState> => {
+  try {
+    const r = await $.process.run(['curl', '-s', '--max-time', '2', 'http://127.0.0.1:11434/api/tags'], { timeoutMs: 4000 })
+    if (r.exitCode !== 0) return 'down'
+    const names = ((JSON.parse(r.stdout) as { models?: { name?: string }[] }).models ?? []).map(m => m.name ?? '')
+    return names.includes(model) || names.includes(model.includes(':') ? model : `${model}:latest`) ? 'ready' : 'model-missing'
+  } catch {
+    return 'unknown'
+  }
+}
 
 const LLM_URL = 'http://127.0.0.1:11434/api/chat'
 const LLM_CHUNK = 3000
@@ -304,9 +343,7 @@ const TYPES = ['PERSON', 'CUSTOMER', 'PROJECT', 'ADDRESS'] as const
 type Item = { text: string; type: string }
 
 // Used when llm/skill.md cannot be read; the shipped file is the one to edit.
-const DEFAULT_SYSTEM =
-  'Sen bir gizlilik filtresisin. Metindeki kişi adlarını (PERSON), müşteri firma adlarını (CUSTOMER), gizli proje/kod adlarını (PROJECT) ' +
-  've açık adresleri (ADDRESS) bul. "text" metinde AYNEN geçen ifade olsun. Genel kelimeleri, şehirleri, sayıları, tarihleri döndürme. Emin değilsen döndürme.'
+const defaultSystem = (): string => t('model.system')
 const LLM_FORMAT = {
   type: 'object',
   properties: {
@@ -323,14 +360,14 @@ export const isLocalModel = (model: string): boolean => model !== '' && !/(:|-)c
 
 // The skill (llm/skill.md, editable) plus the person's own extra rules from the plugin option.
 export const readSkill = async ($: EngineInterface, guide: string): Promise<string> => {
-  let skill = DEFAULT_SYSTEM
+  let skill = defaultSystem()
   try {
     const text = (await $.fs.read(`${$.plugin.root}/llm/skill.md`)).trim()
     if (text !== '') skill = text
   } catch {
     // keep the built-in text
   }
-  return guide === '' ? skill : `${skill}\n\nEk kurallar (bu şirkete özel):\n${guide}`
+  return guide === '' ? skill : `${skill}\n\n${t('model.extraRules')}\n${guide}`
 }
 
 // undefined: Ollama did not answer (not running, model missing, timeout)
@@ -437,7 +474,7 @@ export const ocrImage = async ($: EngineInterface, ner: Ner, b64: string): Promi
       stream: false,
       think: false,
       options: { temperature: 0, num_predict: 1500 },
-      messages: [{ role: 'user', content: 'Görseldeki tüm metni satır satır, olduğu gibi yaz. Yorum ekleme. Metin yoksa boş bırak.', images: [b64] }],
+      messages: [{ role: 'user', content: t('model.ocr'), images: [b64] }],
     })
     const r = await $.process.run(
       ['curl', '-s', '--max-time', '90', '-H', 'Content-Type: application/json', '--data-binary', '@-', LLM_URL],
@@ -491,39 +528,47 @@ export type FileChoice = 'mask' | 'send' | 'cancel'
 // canMask: the text is ours to mask (a path); an attachment's bytes cannot be rewritten.
 export const askFile = async ($: EngineInterface, name: string, summary: string, canMask: boolean): Promise<FileChoice> => {
   try {
+    const maskAndSend = t('ask.maskAndSend')
     const answer = canMask
-      ? await $.ui.ask(`"${name}" içinde hassas veri bulundu: ${summary}. Maskeleyerek mi, olduğu gibi mi göndereyim?`, ['Maskeli gönder', 'Olduğu gibi gönder', 'Vazgeç'])
-      : await $.ui.ask(`"${name}" içinde hassas veri bulundu: ${summary}. Dosya içeriği maskelenemez, modele olduğu gibi gider. Yine de göndereyim mi?`, ['Gönder', 'Vazgeç'])
-    if (answer === 'Maskeli gönder') return 'mask'
-    return answer === 'Gönder' || answer === 'Olduğu gibi gönder' ? 'send' : 'cancel'
+      ? await $.ui.ask(t('ask.foundCanMask', { name, summary }), [maskAndSend, t('ask.sendAsIs'), t('ask.cancel')])
+      : await $.ui.ask(t('ask.foundNoMask', { name, summary }), [t('ask.send'), t('ask.cancel')])
+    if (answer === maskAndSend) return 'mask'
+    return answer === t('ask.send') || answer === t('ask.sendAsIs') ? 'send' : 'cancel'
   } catch {
     return 'cancel'
   }
 }
 
 export const maskedNotice = (path: string, text: string): string =>
-  `mask: ${path} hassas veri içeriyor; kullanıcı maskeli gönderimi seçti. Dosyanın maskelenmiş içeriği:\n${text}`
+  t('file.maskedNotice', { path, text })
 
 export const register: Register = (on, options) => {
+  setLang(options.lang)
   const fromConfig = parseTerms(options.terms)
-  const approved = new Set<string>() // bu oturumda onaylanan dosyalar
-  const maskedFiles = new Map<string, string>() // maskeli gönderilmesi seçilen dosyalar
+  const approved = new Set<string>() // approved in this session
+  const unscannedWarned = new Set<string>()
+  const maskedFiles = new Map<string, string>() // files the user chose to send masked
   const model = typeof options.llmModel === 'string' ? options.llmModel.trim() : ''
   // a ":cloud" model would leave this machine: it is never used
   const isLlmOn = isLocalModel(model)
   const guide = typeof options.llmGuide === 'string' ? options.llmGuide.trim() : ''
-  const ner: Ner = { on: isLlmOn, model, system: DEFAULT_SYSTEM }
+  const ner: Ner = { on: isLlmOn, model, system: defaultSystem() }
   let isNerWarned = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'mask',
-      description: 'Maskeleme kurallarını yönet: /mask, /mask add <kural>, /mask rm <no>',
+      description: t('cmd.description'),
     })
     await update($, rulesAtom, () => [])
     await save($, await stored($))
     if (isLlmOn) ner.system = await readSkill($, guide)
-    if (model !== '' && !isLlmOn) $.ui.toast('mask: bulut modeli kullanılmaz, yalnızca yerel Ollama modeli seçin')
+    if (model !== '' && !isLlmOn) $.ui.toast(t('toast.cloudModel'))
+    if (isLlmOn) {
+      const state = await ollamaState($, model)
+      if (state === 'down') $.ui.toast(t('toast.ollamaDown'))
+      if (state === 'model-missing') $.ui.toast(t('toast.modelMissing', { model }))
+    }
     return next(e)
   })
 
@@ -531,15 +576,15 @@ export const register: Register = (on, options) => {
     const args = e.args.trim()
     if (args === '') {
       await $.ui.open({ id: PANE, title: 'Mask', focus: true })
-      return { text: 'Mask paneli açıldı. Kural: `ad soyad -> ETİKET`, `Proje Atlas`, `/ABC-\\d+/ -> [PROJE]`.' }
+      return { text: t('cmd.paneOpened') }
     }
     if (args.startsWith('add ')) return { text: await add($, args.slice(4)) }
     if (args.startsWith('rm ')) return { text: await remove($, Number(args.slice(3))) }
     if (args === 'list') {
       const list = await all($, fromConfig)
-      return { text: list.length === 0 ? 'mask: kural yok' : list.map((r, i) => `${i + 1}. ${r.from} → ${r.to}`).join('\n') }
+      return { text: list.length === 0 ? t('rule.none') : list.map((r, i) => `${i + 1}. ${r.from} → ${r.to}`).join('\n') }
     }
-    return { text: 'Kullanım: /mask, /mask add <kural>, /mask rm <no>, /mask list' }
+    return { text: t('cmd.usage') }
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
@@ -549,11 +594,11 @@ export const register: Register = (on, options) => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        <Text dimColor>Kural: ad soyad -&gt; ETİKET · Proje Atlas · /desen/ -&gt; ETİKET</Text>
+        <Text dimColor>{t('pane.hint')}</Text>
         <Input
           key={`add-${n}`}
-          label="Yeni kural"
-          placeholder="ali veli -> MÜŞTERİ_1"
+          label={t('pane.newRule')}
+          placeholder={t('pane.placeholder')}
           submitLabel="ekle"
           autoFocus
           onSubmit={async value => {
@@ -563,7 +608,7 @@ export const register: Register = (on, options) => {
           }}
         />
         <Box flexDirection="column">
-          {list.length === 0 && <Text dimColor>Henüz kural yok.</Text>}
+          {list.length === 0 && <Text dimColor>{t('pane.empty')}</Text>}
           {list.map((r, i) => (
             <Box key={`row-${i}-${r.from}`} gap={1}>
               <Text>{r.kind === 'pattern' ? 'desen' : 'kelime'}</Text>
@@ -587,12 +632,12 @@ export const register: Register = (on, options) => {
       const isPicture = a.type === 'image' && ner.on
       const isFile = a.type === 'document' && SCANNABLE.test(a.filename ?? '')
       if (a.id === undefined || !(isPicture || isFile)) continue
-      const label = a.filename ?? (isPicture ? 'görsel' : 'ek')
+      const label = a.filename ?? (isPicture ? t('file.picture') : t('file.attachment'))
       const key = `att:${label}`
       if (approved.has(key)) continue
       const found = await scanAttachment($, a.id, a.type, rules, ner)
       if (found === '') continue
-      if ((await askFile($, label, found, false)) !== 'send') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      if ((await askFile($, label, found, false)) !== 'send') return { drop: t('drop.sensitive') }
       approved.add(key)
     }
     const blocks: string[] = []
@@ -604,31 +649,29 @@ export const register: Register = (on, options) => {
       const clean = await maskFile($, raw, rules, ner)
       if (clean === raw) continue
       const choice = await askFile($, path, countTags(clean), !IMAGE.test(path))
-      if (choice === 'cancel') return { drop: 'mask: dosya hassas veri içeriyor, gönderim iptal edildi' }
+      if (choice === 'cancel') return { drop: t('drop.sensitive') }
       if (choice === 'send') {
         approved.add(path)
         continue
       }
       maskedFiles.set(path, clean.slice(0, 60000))
-      blocks.push(`[mask] ${path} dosyasının maskelenmiş içeriği:\n${maskedFiles.get(path)}`)
+      blocks.push(t('file.maskedBlock', { path, text: maskedFiles.get(path) ?? '' }))
     }
 
     const masked = await maskAll($, e.text, rules, ner)
     const text = masked.text
     if (masked.isNerSkipped && !isNerWarned) {
       isNerWarned = true
-      $.ui.toast('mask: Ollama yanıt vermedi, isimler için yalnızca kurallar uygulandı')
+      $.ui.toast(t('toast.nerSkipped'))
     }
-    if (text !== e.text) $.ui.toast('mask: hassas veri maskelendi')
+    if (text !== e.text) $.ui.toast(t('toast.masked'))
     return next(blocks.length === 0 ? { ...e, text } : { ...e, text, context: [...(e.context ?? []), ...blocks] })
   })
 
   // 2) Gizli dosyaları okuma/yazma ve Bash ile erişimi engelle
-  const guard = (path: string) =>
-    SECRET_FILE.test(path) ? { deny: `mask: ${path} gizli dosya olarak korunuyor.` } : undefined
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
-    const blocked = guard(e.file_path)
+    const blocked = await guard($, e.file_path)
     if (blocked !== undefined) return blocked
     const known = maskedFiles.get(e.file_path)
     if (known !== undefined) return { deny: maskedNotice(e.file_path, known) }
@@ -638,7 +681,7 @@ export const register: Register = (on, options) => {
         const clean = await maskFile($, raw, await all($, fromConfig), ner)
         if (clean !== raw) {
           const choice = await askFile($, e.file_path, countTags(clean), !IMAGE.test(e.file_path))
-          if (choice === 'cancel') return { deny: 'mask: dosya hassas veri içeriyor, okuma iptal edildi.' }
+          if (choice === 'cancel') return { deny: t('deny.sensitiveRead') }
           if (choice === 'mask') {
             const text = clean.slice(0, 60000)
             maskedFiles.set(e.file_path, text)
@@ -646,16 +689,31 @@ export const register: Register = (on, options) => {
           }
           approved.add(e.file_path)
         }
+      } else if ((IMAGE.test(e.file_path) || /\.pdf$/i.test(e.file_path)) && !unscannedWarned.has(e.file_path)) {
+        unscannedWarned.add(e.file_path)
+        $.ui.toast(t('toast.unscanned', { file: e.file_path }))
       }
     }
     return next(e)
   })
-  on('tool.call', { tool: 'Edit' }, ($, e, next) => guard(e.file_path) ?? next(e))
-  on('tool.call', { tool: 'Write' }, ($, e, next) => guard(e.file_path) ?? next(e))
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => (await guard($, e.file_path)) ?? next(e))
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => (await guard($, e.file_path)) ?? next(e))
+  // Grep aimed at a secret file, by path or by a glob such as ".env*", would print its lines. Glob only lists names.
+  on('tool.call', { tool: 'Grep' }, async ($, e, next) => {
+    const args = e as { path?: unknown; glob?: unknown }
+    if (typeof args.path === 'string') {
+      const blocked = await guard($, args.path)
+      if (blocked !== undefined) return blocked
+    }
+    if (typeof args.glob === 'string' && SECRET_GLOB.test(args.glob)) {
+      return { deny: t('deny.secretFile', { path: args.glob }) }
+    }
+    return next(e)
+  })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    if (/(^|[\s/"'=])\.env(\.[\w.-]+)?(?=$|[\s"';|&)])|\bid_(rsa|ed25519)\b/.test(e.command)) {
-      return { deny: 'mask: komut gizli bir dosyaya (.env / özel anahtar) dokunuyor.' }
+    if (touchesSecretFile(e.command)) {
+      return { deny: t('deny.secretCommand') }
     }
     const rules = await all($, fromConfig)
     const ran = await next(e)
@@ -667,7 +725,7 @@ export const register: Register = (on, options) => {
     ])
     if ((out?.isNerSkipped || err?.isNerSkipped) && !isNerWarned) {
       isNerWarned = true
-      $.ui.toast('mask: Ollama yanıt vermedi, isimler için yalnızca kurallar uygulandı')
+      $.ui.toast(t('toast.nerSkipped'))
     }
     return {
       ...ran,

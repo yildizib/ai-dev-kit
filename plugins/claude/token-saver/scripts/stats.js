@@ -12,12 +12,16 @@ const { dataDir } = require('./lib/common');
 
 async function main() {
   const { parseLog, scopes, withUsage, renderReport } = await import('../hooks/aggregate.mjs');
+  const { detectLang } = await import('./lib/devkit-env.mjs');
+  const { modeText } = await import('./lib/mode-text.mjs');
+  const lang = detectLang(['en', 'tr']);
+  const tx = modeText(lang);
   const file = path.join(dataDir(), 'log.jsonl');
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch {
-    console.log(`No log found at ${file}`);
+    console.log(tx('noLog', { file }));
     return;
   }
   const entries = parseLog(text);
@@ -33,9 +37,9 @@ async function main() {
   }
   const s = withUsage(scopes(entries, ids), usage, ids);
   const projectName = String(ids.project || '').split('/').filter(Boolean).pop() || 'project';
-  console.log(`Log: ${file}  (${entries.length} entries)\n`);
-  console.log(renderReport(s, { projectName }));
-  if (!Object.keys(usage.files).length) console.log('\nNo usage data yet: run `node scripts/usage-scan.js` or start a session.');
-  console.log('\nEstimates only. For ground truth, compare real usage with TOKEN_SAVER_DISABLE=1 on the same task.');
+  console.log(`${tx('logLine', { file, count: entries.length })}\n`);
+  console.log(renderReport(s, { projectName, lang }));
+  if (!Object.keys(usage.files).length) console.log(`\n${tx('noUsage')}`);
+  console.log(`\n${tx('estimatesOnly')}`);
 }
 main();

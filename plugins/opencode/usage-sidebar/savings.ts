@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { realpath } from "node:fs/promises"
 import { homedir } from "node:os"
+import { resolveTool } from "./devkit-env.js"
 import { join } from "node:path"
 import { promisify } from "node:util"
 
@@ -53,13 +54,13 @@ async function contextTotals(cwd: string): Promise<ContextTotals | null> {
   const key = createHash("sha256").update(root).digest("hex").slice(0, 16)
   const base = process.env.CONTEXT_MODE_DATA_DIR || join(homedir(), ".context-mode")
   const db = join(base, "projects", key, "context.db")
-  const { stdout } = await exec("sqlite3", ["-readonly", "-json", db, contextQuery], options)
+  const { stdout } = await exec(resolveTool("sqlite3"), ["-readonly", "-json", db, contextQuery], options)
   return JSON.parse(stdout)[0] ?? null
 }
 
 export async function projectSavings(cwd: string): Promise<Savings> {
   const [rtk, context] = await Promise.all([
-    exec("rtk", ["gain", "--project", "--format", "json"], { ...options, cwd })
+    Promise.resolve().then(() => exec(resolveTool("rtk"), ["gain", "--project", "--format", "json"], { ...options, cwd }))
       .then(({ stdout }) => JSON.parse(stdout).summary ?? null).catch(() => null),
     contextTotals(cwd).catch(() => null),
   ])

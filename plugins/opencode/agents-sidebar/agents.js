@@ -1,12 +1,15 @@
+import { t } from "./i18n.js"
 export const states = {
-  running: ["●", "Çalışıyor", "#4ade80"],
-  permission: ["◆", "Onay bekliyor", "#fb923c"],
-  waiting: ["◷", "Yanıt bekliyor", "#facc15"],
-  succeeded: ["✓", "Tamamlandı", "#60a5fa"],
-  failed: ["✗", "Hata", "#f87171"],
-  interrupted: ["■", "Durduruldu", "#94a3b8"],
-  idle: ["○", "Boşta", "#94a3b8"],
+  running: ["●", "state.running", "#4ade80"],
+  permission: ["◆", "state.permission", "#fb923c"],
+  waiting: ["◷", "state.waiting", "#facc15"],
+  succeeded: ["✓", "state.succeeded", "#60a5fa"],
+  failed: ["✗", "state.failed", "#f87171"],
+  interrupted: ["■", "state.interrupted", "#94a3b8"],
+  idle: ["○", "state.idle", "#94a3b8"],
 }
+/** Display name of an agent state in the active language. */
+export const stateLabel = state => t(states[state][1])
 
 export async function listAgents(client, session) {
   const agents = new Map()
@@ -43,10 +46,10 @@ export function summarize(sessions, running, permission, waiting, activity) {
 
 export function elapsed(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
-  if (seconds < 60) return `${seconds} sn`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} dk`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} sa`
-  return `${Math.floor(seconds / 86400)} gün`
+  if (seconds < 60) return t("time.seconds", { n: seconds })
+  if (seconds < 3600) return t("time.minutes", { n: Math.floor(seconds / 60) })
+  if (seconds < 86400) return t("time.hours", { n: Math.floor(seconds / 3600) })
+  return t("time.days", { n: Math.floor(seconds / 86400) })
 }
 
 export function timeline(messages) {
@@ -61,7 +64,7 @@ export function timeline(messages) {
       const { status, input } = part.state
       const file = input?.filePath ?? input?.path
       const name = typeof file === "string" ? file.split("/").pop() : ""
-      const label = status === "completed" ? "bitti" : status === "error" ? "hata" : "çalışıyor"
+      const label = t(status === "completed" ? "tool.completed" : status === "error" ? "tool.error" : "tool.running")
       rows.push({
         time: part.time.completed ?? part.time.ran ?? part.time.created,
         text: [part.name, name, label].filter(Boolean).join(" · "),

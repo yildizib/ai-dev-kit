@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin/tui";
+import { t } from "./i18n.js";
 import { Rpc } from "@opencode/plugin/rpc";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 
@@ -35,7 +36,7 @@ function sections(servers: Server[]) {
   return [undefined, ...groups]
     .map((group) => ({
       // Headings stay hidden until at least one server has a group.
-      title: groups.length ? (group ?? "Default") : "",
+      title: groups.length ? (group ?? t("group.default")) : "",
       servers: servers.filter((s) => s.group === group),
     }))
     .filter((section) => section.servers.length);
@@ -57,8 +58,10 @@ function SshSection(props: { ctx: Plugin.Context }) {
 
 function Servers(props: { ctx: Plugin.Context }) {
   const [items, setItems] = createSignal<Server[]>([]);
-  const [status, setStatus] = createSignal("Loading…");
-  const [openGroups, setOpenGroups] = createSignal(new Set(["Default"]));
+  const [status, setStatus] = createSignal(t("status.loading"));
+  const [openGroups, setOpenGroups] = createSignal(
+    new Set([t("group.default")]),
+  );
   // Without groups there is no heading to toggle, so the list is always shown.
   const isOpen = (title: string) => !title || openGroups().has(title);
   function toggle(title: string) {
@@ -77,20 +80,20 @@ function Servers(props: { ctx: Plugin.Context }) {
         .profiles({})) as Server[];
       if (current !== request) return;
       setItems(servers);
-      setStatus(servers.length ? "" : "Add a server with /ssh add");
+      setStatus(servers.length ? "" : t("status.empty"));
     } catch {
       if (current !== request) return;
       setItems([]);
-      setStatus("Manager unavailable · Retry ↻");
+      setStatus(t("status.unavailable"));
     }
   }
   // A local reload is too fast to notice, so a click also confirms it.
   async function refreshOnClick() {
-    setStatus("Refreshing…");
+    setStatus(t("status.refreshing"));
     await refresh();
     if (!status())
       props.ctx.ui.toast.show({
-        message: `SSH list refreshed · ${items().length} servers`,
+        message: t("toast.refreshed", { count: items().length }),
         variant: "success",
       });
   }
@@ -100,8 +103,16 @@ function Servers(props: { ctx: Plugin.Context }) {
   void refresh();
   function details(p: Server) {
     void props.ctx.ui.dialog.alert({
-      title: `SSH #${p.id} · ${p.name}`,
-      message: `Host: ${p.host}\nPort: ${p.port}\nUsername: ${p.username}\nAuthentication: ${p.method}\nGroup: ${p.group ?? "Default"}\nHost key: ${p.fingerprint || "Not verified"}\n\nSelect with /ssh ${p.id}`,
+      title: t("details.title", { id: p.id, name: p.name }),
+      message: t("details.body", {
+        host: p.host,
+        port: p.port,
+        username: p.username,
+        method: p.method,
+        group: p.group ?? t("group.default"),
+        hostKey: p.fingerprint || t("details.notVerified"),
+        id: p.id,
+      }),
     });
   }
   return (
@@ -110,7 +121,7 @@ function Servers(props: { ctx: Plugin.Context }) {
         fg={props.ctx.theme.text.muted}
         onMouseDown={() => void refreshOnClick()}
       >
-        {status() || `${items().length} · Refresh ↻`}
+        {status() || t("list.summary", { count: items().length })}
       </text>
       <For each={sections(items())}>
         {(section) => (

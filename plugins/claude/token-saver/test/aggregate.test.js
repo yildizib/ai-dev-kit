@@ -101,3 +101,11 @@ test('repeat statistics: identical results per session and tool, small results i
   assert.match(text, /Repeats\s+1 of 2 results \(50%\) were identical to an earlier one, ~250 tokens/);
   assert.match(text, /by tool\s+Bash .*2 repeats|by tool\s+Bash .*1 repeats/);
 });
+
+test('renderReport speaks Turkish on request and falls back to English', async () => {
+  const { renderReport, withUsage, scopes } = await import('../hooks/aggregate.mjs');
+  const s = withUsage(scopes([], { session: 'a', project: '/p' }), { files: {} }, { session: 'a', project: '/p' });
+  assert.match(renderReport(s, { projectName: 'p', lang: 'tr' }), /Oturum/);
+  assert.match(renderReport(s, { projectName: 'p', lang: 'tr' }), /Tüm projeler \(0 oturum\)/);
+  assert.match(renderReport(s, { projectName: 'p', lang: 'xx' }), /All projects \(0 sessions\)/);
+});

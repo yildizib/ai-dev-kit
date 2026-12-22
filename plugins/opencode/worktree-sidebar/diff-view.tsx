@@ -1,11 +1,12 @@
 import type { Plugin } from "@opencode/plugin/tui"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { listBranches, loadDiff } from "./git-diff.js"
+import { t } from "./i18n.js"
 
 const modes = [
-  { value: "working", title: "Yerel", key: "1" },
-  { value: "committed", title: "Commit’ler", key: "2" },
-  { value: "branch", title: "Tümü", key: "3" },
+  { value: "working", key: "1" },
+  { value: "committed", key: "2" },
+  { value: "branch", key: "3" },
 ] as const
 
 export type DiffMode = typeof modes[number]["value"]
@@ -94,10 +95,10 @@ export function DiffView(props: {
       const branches: string[] = await listBranches(props.directory, controller.signal)
       if (controller.signal.aborted) return
       const value = await ui.dialog.select({
-        title: "Baz dalı seç",
+        title: t("diff.chooseBase"),
         current: comparison()?.replace(/^refs\/heads\//, "") ?? "HEAD",
         options: [
-          { title: "HEAD", value: "HEAD", description: "Seçilen worktree’nin yerel farkı" },
+          { title: "HEAD", value: "HEAD", description: t("diff.headDescription") },
           ...branches.map(branch => ({ title: branch, value: branch })),
         ],
       })
@@ -110,7 +111,7 @@ export function DiffView(props: {
         }
       }
     } catch {
-      if (!controller.signal.aborted) ui.toast.show({ message: "Baz dallar alınamadı", variant: "error" })
+      if (!controller.signal.aborted) ui.toast.show({ message: t("diff.baseFailed"), variant: "error" })
     } finally {
       choosingBase = false
     }
@@ -118,7 +119,7 @@ export function DiffView(props: {
 
   async function chooseFile() {
     const value = await ui.dialog.select({
-      title: "Değişen dosyalar",
+      title: t("diff.changedFiles"),
       current: file()?.file,
       options: (files() ?? []).map(item => ({
         title: item.file,
@@ -130,10 +131,10 @@ export function DiffView(props: {
   }
 
   const footerActions = [
-    { id: "base", key: "b", title: "Baz dal", run: chooseBase },
-    { id: "files", key: "f", title: "Dosya seç", run: chooseFile, enabled: () => !!files()?.length },
-    { id: "reload", key: "r", title: "Yenile", run: () => { setRevision(value => value + 1) } },
-    { id: "close", key: "Esc", bind: "escape", title: "Kapat", run: close },
+    { id: "base", key: "b", title: t("footer.base"), run: chooseBase },
+    { id: "files", key: "f", title: t("footer.file"), run: chooseFile, enabled: () => !!files()?.length },
+    { id: "reload", key: "r", title: t("footer.reload"), run: () => { setRevision(value => value + 1) } },
+    { id: "close", key: "Esc", bind: "escape", title: t("footer.close"), run: close },
   ]
 
   keymap.layer(() => ({
@@ -157,18 +158,18 @@ export function DiffView(props: {
     <box paddingX={1} flexShrink={0}>
       <text fg={theme.text.base} truncate><b>{props.branch}</b>{` · ${props.directory}`}</text>
       <text fg={theme.text.muted} truncate>
-        {`${comparison()?.replace(/^refs\/heads\//, "") ?? "Baz seçilmedi"} → ${mode() === "committed" ? `${props.branch} (HEAD)` : "çalışma ağacı"}`}
-        <Show when={summary()}>{total => ` · ${files()?.length} dosya · +${total().additions} −${total().deletions}`}</Show>
+        {`${comparison()?.replace(/^refs\/heads\//, "") ?? t("diff.noBase")} → ${mode() === "committed" ? `${props.branch} (HEAD)` : t("diff.workingTree")}`}
+        <Show when={summary()}>{total => ` · ${t("diff.fileCount", { count: files()?.length })} · +${total().additions} −${total().deletions}`}</Show>
       </text>
       <box flexDirection="row" gap={2}>
         <For each={modes}>{option =>
           <text fg={option.value === mode() ? "#60a5fa" : theme.text.muted} selectable={false}
             onMouseUp={event => { if (event.button === 0) setMode(option.value) }}>
-            {`${option.key} ${option.value === mode() ? `[${option.title}]` : option.title}`}
+            {`${option.key} ${option.value === mode() ? `[${t(`mode.${option.value}`)}]` : t(`mode.${option.value}`)}`}
           </text>}
         </For>
         <text fg="#60a5fa" selectable={false} onMouseUp={event => { if (event.button === 0) void chooseBase() }}>
-          Baz seç ›
+          {t("diff.pickBase")}
         </text>
       </box>
       <Show when={files()?.length}>
@@ -178,22 +179,22 @@ export function DiffView(props: {
       </Show>
     </box>
     <Show when={file()} keyed fallback={<box flexGrow={1} paddingX={1}>
-      <text fg={theme.text.muted}>{failed() ? "Karşılaştırma yüklenemedi · r ile yeniden dene"
-        : !comparison() ? "Karşılaştırmak için bir baz dal seç"
-        : files() ? "Dosya farkı yok" : "Yükleniyor…"}</text>
+      <text fg={theme.text.muted}>{failed() ? t("diff.loadFailed")
+        : !comparison() ? t("diff.pickBaseHint")
+        : files() ? t("diff.noFileDiff") : t("diff.loading")}</text>
     </box>}>{item => {
       const lines = patchLines(item.patch)
       const width = String(lines.reduce((largest, line) => Math.max(largest, line.old ?? 0, line.next ?? 0), 1)).length
       const numbers = (line: PatchLine) => `${String(line.old ?? "").padStart(width)} ${String(line.next ?? "").padStart(width)} │ `
       return <scrollbox flexGrow={1} minHeight={0} paddingX={1} scrollX focused>
-        <Show when={item.patch} fallback={<text fg={theme.text.muted}>Metin farkı yok</text>}>
+        <Show when={item.patch} fallback={<text fg={theme.text.muted}>{t("diff.noTextDiff")}</text>}>
           <For each={lines}>{line =>
             <text fg={line.kind === "meta" ? theme.text.muted : theme.diff.text[line.kind]}
               bg={line.kind === "added" || line.kind === "removed" ? theme.diff.background[line.kind] : undefined}
               wrapMode="none">{numbers(line) + line.text}</text>}
           </For>
         </Show>
-        <Show when={item.more}><text fg={theme.text.muted}>Dosya farkı kısaltıldı</text></Show>
+        <Show when={item.more}><text fg={theme.text.muted}>{t("diff.truncated")}</text></Show>
       </scrollbox>
     }}</Show>
     <box flexDirection="row" flexWrap="wrap" gap={1} flexShrink={0}

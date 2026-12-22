@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # single quotes are intended: the command runs in a child shell or is a jq filter
+# devkit tests. Everything runs in a temporary HOME with fake tools on PATH:
+# nothing is installed and your real agent configuration is never touched.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVKIT="$ROOT/devkit"
+FAILS=0
+CASES=0
+SANDBOX="$(mktemp -d)"
+trap 'rm -rf "$SANDBOX"' EXIT
+
+# ---- fake tools ---------------------------------------------------------------
+STUBS="$SANDBOX/stubs"
+mkdir -p "$STUBS"
+make_stub() {
+  local tool="$1"
+  cat >"$STUBS/$tool" <<EOF
+#!/bin/sh
+echo "$tool \$* (cwd=\$PWD, serena_home=\${SERENA_HOME:-})" >>"\${STUB_LOG:-/dev/null}"
+case "\$1" in setup) cat >/dev/null ;; esac
+case "\$1" in --version) echo "$tool 9.9.9" ;; esac
+exit 0
+EOF
+  chmod +x "$STUBS/$tool"
+}
+for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm claude; do make_stub "$tool"; done
+
+# ---- helpers ------------------------------------------------------------------
+new_env() {
+  T="$(mktemp -d "$SANDBOX/case.XXXXXX")"
+  export HOME="$T/home" DEVKIT_HOME="$T/home/.devkit" XDG_CONFIG_HOME="$T/home/.config"
+  export STUB_LOG="$T/stub.log"
+  JQ_DIR="$(dirname "$(command -v jq)")"
+  export PATH="$STUBS:/usr/bin:/bin:/usr/sbin:/sbin:$JQ_DIR"
+  mkdir -p "$HOME" "$T/proj"
+  : >"$STUB_LOG"
+}
+dk() { "$DEVKIT" "$@"; }
+snapshot() { (cd "$HOME" && find . -type f -not -path './.devkit/backups/*' -exec shasum {} + 2>/dev/null | sort | shasum); }
+
+pass() { printf '  pass  %s\n' "$1"; }
+fail() {
+  printf '  FAIL  %s\n' "$1"
+  FAILS=$((FAILS + 1))
+}
+check() { # check "description" command...
+  local what="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then pass "$what"; else fail "$what"; fi
+}
+check_not() {
+  local what="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then fail "$what"; else pass "$what"; fi
+}
+case_start() {
+  CASES=$((CASES + 1))
+  printf '\n%s\n' "$1"
+  new_env
+}
+
+# ---- cases --------------------------------------------------------------------
+case_start "dry run changes nothing"
+before="$(snapshot)"
+dk install basic-memory beads --opencode --claude --codex --global --dry-run >"$T/out.txt" 2>&1
+check "no file was created or changed" test "$before" = "$(snapshot)"
+check "the plan is printed" grep -q '^\[plan\]' "$T/out.txt"
+check "the run says nothing was changed" grep -q 'Dry run' "$T/out.txt"
+
+case_start "install writes agent entries and records tool paths and data folders"
+dk install basic-memory beads --opencode --claude --codex --global >"$T/out.txt" 2>&1
+check "opencode entry" jq -e '.mcp["basic-memory"].command[1] == "mcp"' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "opencode keeps the schema key" jq -e '.["$schema"]' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "claude entry" jq -e '.mcpServers.beads.command | endswith("beads-mcp")' "$HOME/.claude.json"
+check "codex block" grep -q '^\[mcp_servers.basic-memory\]' "$HOME/.codex/config.toml"
+check "data env points into the devkit home" jq -e --arg d "$DEVKIT_HOME/basic-memory" '.mcp["basic-memory"].environment.BASIC_MEMORY_CONFIG_DIR == $d' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "data folder exists" test -d "$DEVKIT_HOME/basic-memory"
+check "tool path recorded" jq -e '.tools["basic-memory"] | endswith("basic-memory")' "$DEVKIT_HOME/config.json"
+check "state lists six entries" jq -e '.managed | length == 6' "$DEVKIT_HOME/state.json"
+check "home is private" test "$(stat -c '%a' "$DEVKIT_HOME" 2>/dev/null || stat -f '%Lp' "$DEVKIT_HOME")" = "700"
+
+case_start "a second install changes nothing"
+dk install basic-memory --opencode --claude --codex --global >/dev/null 2>&1
+before="$(snapshot)"
+dk install basic-memory --opencode --claude --codex --global >/dev/null 2>&1
+check "files are byte-identical" test "$before" = "$(snapshot)"
+
+case_start "an entry devkit did not write is left alone unless --force"
+mkdir -p "$XDG_CONFIG_HOME/opencode"
+printf '{"mcp":{"basic-memory":{"type":"local","command":["mine"]},"other":{"type":"local","command":["x"]}}}\n' >"$XDG_CONFIG_HOME/opencode/opencode.json"
+dk install basic-memory --opencode --global >"$T/out.txt" 2>&1
+check "the user's entry is kept" jq -e '.mcp["basic-memory"].command == ["mine"]' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "a warning explains why" grep -q 'did not write' "$T/out.txt"
+dk install basic-memory --opencode --global --force >/dev/null 2>&1
+check "--force replaces it" jq -e '.mcp["basic-memory"].command[1] == "mcp"' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "other entries survive" jq -e '.mcp.other.command == ["x"]' "$XDG_CONFIG_HOME/opencode/opencode.json"
+
+case_start "uninstall removes only what devkit wrote"
+printf '[model]\nname = "keep-me"\n' >"$HOME/.codex-pre" && mkdir -p "$HOME/.codex" && mv "$HOME/.codex-pre" "$HOME/.codex/config.toml"
+mkdir -p "$XDG_CONFIG_HOME/opencode"
+printf '{"theme":"dark","mcp":{"mine":{"type":"local","command":["m"]}}}\n' >"$XDG_CONFIG_HOME/opencode/opencode.json"
+dk install basic-memory --opencode --codex --global >/dev/null 2>&1
+dk uninstall basic-memory --keep-tool >/dev/null 2>&1
+check "opencode: devkit entry gone" jq -e '.mcp | has("basic-memory") | not' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "opencode: user entry and settings kept" jq -e '.mcp.mine.command == ["m"] and .theme == "dark"' "$XDG_CONFIG_HOME/opencode/opencode.json"
+check "codex: block gone" test -z "$(grep 'devkit:basic-memory' "$HOME/.codex/config.toml" || true)"
+check "codex: user settings kept" grep -q 'keep-me' "$HOME/.codex/config.toml"
+check "state is empty again" jq -e '.managed | length == 0' "$DEVKIT_HOME/state.json"
+check "data folder is kept" test -d "$DEVKIT_HOME/basic-memory"
+
+case_start "existing legacy data is kept in use unless --migrate"
+mkdir -p "$HOME/.basic-memory" && echo '{"projects":{}}' >"$HOME/.basic-memory/config.json"
+dk install basic-memory --opencode --global >"$T/out.txt" 2>&1
+check "config points at the legacy folder" jq -e --arg d "$HOME/.basic-memory" '.data["basic-memory"] == $d' "$DEVKIT_HOME/config.json"
+check "a warning mentions --migrate" grep -q -- '--migrate' "$T/out.txt"
+dk uninstall basic-memory --keep-tool >/dev/null 2>&1
+rm -rf "$DEVKIT_HOME/basic-memory"
+dk install basic-memory --opencode --global --migrate >/dev/null 2>&1
+check "--migrate copies the data" test -f "$DEVKIT_HOME/basic-memory/config.json"
+check "the original stays" test -f "$HOME/.basic-memory/config.json"
+
+case_start "project scope: gitignore is handled without touching history"
+git -C "$T/proj" init -q
+printf 'node_modules/\n.serena/\n' >"$T/proj/.gitignore"
+mkdir -p "$T/proj/.rtk" && echo x >"$T/proj/.rtk/f" && git -C "$T/proj" add -f .rtk/f
+dk install serena rtk beads --project "$T/proj" >"$T/out.txt" 2>&1 || true
+dk install beads --project "$T/proj" --claude >"$T/out2.txt" 2>&1
+check "an already ignored path is not added twice" test "$(grep -c '^\.serena/$' "$T/proj/.gitignore")" = "1"
+check "a tracked path is left alone with a hint" grep -q 'git rm -r --cached .rtk/' "$T/out.txt"
+check ".beads is ignored through the managed block" git -C "$T/proj" check-ignore -q .beads/x
+check "the user's lines survive" grep -q '^node_modules/$' "$T/proj/.gitignore"
+check "claude project entry written" jq -e '.mcpServers.beads' "$T/proj/.mcp.json"
+before="$(cat "$T/proj/.gitignore")"
+dk install beads --project "$T/proj" >/dev/null 2>&1
+check "second run leaves .gitignore alone" test "$before" = "$(cat "$T/proj/.gitignore")"
+dk uninstall beads --project "$T/proj" --claude --keep-tool >/dev/null 2>&1
+check "uninstall drops the managed block" test -z "$(grep 'devkit (managed)' "$T/proj/.gitignore" || true)"
+check "uninstall drops the project entry" jq -e '.mcpServers | has("beads") | not' "$T/proj/.mcp.json"
+
+case_start "a project that is not a git repository is fine"
+mkdir -p "$T/plain"
+dk install beads --project "$T/plain" >"$T/out.txt" 2>&1
+check "it says .gitignore was left alone" grep -q 'not a git repository' "$T/out.txt"
+check "no .gitignore was created" test ! -e "$T/plain/.gitignore"
+
+case_start "doctor reports problems with a fix and the right exit code"
+dk install basic-memory --opencode --global >/dev/null 2>&1
+code=0
+dk doctor basic-memory --opencode >"$T/out.txt" 2>&1 || code=$?
+check "all good exits 0" test "$code" = "0"
+rm "$XDG_CONFIG_HOME/opencode/opencode.json"
+code=0
+dk doctor basic-memory --opencode >"$T/out.txt" 2>&1 || code=$?
+check "a missing entry exits 1" test "$code" = "1"
+check "the hint names the fix" grep -q 'devkit install basic-memory --opencode' "$T/out.txt"
+code=0
+dk doctor basic-memory --claude >"$T/out.txt" 2>&1 || code=$?
+check "an agent that was not configured exits 1" test "$code" = "1"
+rm "$STUBS/serena"
+code=0
+dk doctor serena >"$T/out.txt" 2>&1 || code=$?
+check "a missing tool exits 2" test "$code" = "2"
+make_stub serena
+check "doctor --json is valid JSON" bash -c "'$DEVKIT' doctor basic-memory --json 2>/dev/null | jq -e 'type == \"array\"'"
+
+case_start "list and argument errors"
+check "list --json names every pack" bash -c "'$DEVKIT' list --json | jq -e 'length == 6'"
+dk list >/dev/null 2>&1
+check "list and doctor on a fresh box create nothing in the devkit home" bash -c "dk() { '$DEVKIT' \"\$@\"; }; dk doctor >/dev/null 2>&1; test ! -e '$DEVKIT_HOME/serena' -a ! -e '$DEVKIT_HOME/basic-memory'"
+check_not "--project with 'all' is refused" dk install all --project "$T/proj"
+check_not "--project without a pack is refused" dk install --project "$T/proj"
+check_not "an unknown pack is refused" dk install nope
+check_not "a missing project folder is refused" dk install beads --project "$T/missing"
+check_not "an unknown flag is refused" dk install beads --nope
+check "help works" dk help
+check "version works" dk --version
+
+case_start "ctx delegates to context-mode's own setup, and --lang is stored"
+dk install ctx --claude --global --lang tr >/dev/null 2>&1
+check "setup ran for claude-code" grep -q 'context-mode setup --agents claude-code' "$STUB_LOG"
+check "no MCP entry was written by devkit for ctx" test ! -e "$HOME/.claude.json"
+check "the language is stored" jq -e '.lang == "tr"' "$DEVKIT_HOME/config.json"
+dk uninstall ctx --claude --keep-tool >/dev/null 2>&1
+check "uninstall runs the tool's own removal" grep -q 'context-mode setup --remove' "$STUB_LOG"
+check "state is empty again" jq -e '.managed | length == 0' "$DEVKIT_HOME/state.json"
+check_not "an unsupported language is refused" dk install rtk --lang de
+dk install ctx --opencode --claude --codex --global >/dev/null 2>&1
+dk uninstall ctx --keep-tool >/dev/null 2>&1
+check "uninstall handles every agent even when the tool reads stdin" jq -e '.managed | length == 0' "$DEVKIT_HOME/state.json"
+check "setup --remove ran once per agent" test "$(grep -c 'context-mode setup --remove' "$STUB_LOG")" = "4"
+
+case_start "bd init runs inside the project, and probes use the data folder"
+git -C "$T/proj" init -q
+dk install beads --project "$T/proj" >/dev/null 2>&1
+check "bd init ran with the project as its working directory" grep -q "bd init .*(cwd=$(cd "$T/proj" && pwd -P)" "$STUB_LOG"
+dk install serena --opencode --global >/dev/null 2>&1
+dk install serena --opencode --global >/dev/null 2>&1
+check "version probes run with SERENA_HOME set" grep -q "serena --version (cwd=.*serena_home=$DEVKIT_HOME/serena" "$STUB_LOG"
+
+case_start "serena needs a scope; rtk has no agent config"
+dk install serena --opencode >"$T/out.txt" 2>&1
+check "serena asks for --project or --global" grep -q 'project-scoped' "$T/out.txt"
+check "nothing was written for opencode" test ! -e "$XDG_CONFIG_HOME/opencode/opencode.json"
+dk install rtk --opencode --global >"$T/out.txt" 2>&1
+check "rtk reports that it has no MCP server" grep -q 'no MCP server' "$T/out.txt"
+
+case_start "plugins: OpenCode entries, an older entry is never loaded twice, --migrate switches"
+OCD="$XDG_CONFIG_HOME/opencode"
+mkdir -p "$OCD"
+printf '{"plugins":["file:///old/place/opencode-ssh-manager","file:///keep/mine"]}\n' >"$OCD/opencode.json"
+printf '{"plugins":["file:///old/place/agents-sidebar"]}\n' >"$OCD/cli.json"
+dk install plugins --opencode --global >"$T/out.txt" 2>&1
+check "an older entry is reported and left in place" grep -q 'already configured from an older folder' "$T/out.txt"
+check "server plugin is listed once under devkit" jq -e --arg d "file://$DEVKIT_HOME/plugins/opencode/usage-sidebar" '.plugins | index($d)' "$OCD/opencode.json"
+check "the older ssh-manager entry is untouched" jq -e '.plugins | index("file:///old/place/opencode-ssh-manager")' "$OCD/opencode.json"
+check "ssh-manager is not added a second time" jq -e '[.plugins[] | select(contains("ssh-manager"))] | length == 1' "$OCD/opencode.json"
+check "terminal UI plugins go to cli.json" jq -e '.plugins | length == 5' "$OCD/cli.json"
+check "plugin files are copied without node_modules" bash -c "test -f '$DEVKIT_HOME/plugins/opencode/usage-sidebar/package.json' && test ! -d '$DEVKIT_HOME/plugins/opencode/ssh-sidebar/node_modules'"
+check "dependencies are installed for plugins that need them" grep -q 'npm ci' "$STUB_LOG"
+before="$(snapshot)"
+dk install plugins --opencode --global >/dev/null 2>&1
+check "a second install changes nothing" test "$before" = "$(snapshot)"
+dk install plugins --opencode --global --migrate >/dev/null 2>&1
+check "--migrate replaces the older entries" jq -e '([.plugins[] | select(contains("/old/place"))] | length == 0) and (.plugins | index("file:///keep/mine"))' "$OCD/opencode.json"
+check "--migrate moves ssh-manager and agents-sidebar to devkit" bash -c "jq -e --arg d 'file://$DEVKIT_HOME/plugins/opencode/ssh-manager' '.plugins | index(\$d)' '$OCD/opencode.json' && jq -e '[.plugins[] | select(contains(\"/old/place\"))] | length == 0' '$OCD/cli.json'"
+dk uninstall plugins --opencode --yes --keep-tool >/dev/null 2>&1
+check "uninstall removes only devkit's plugin entries" jq -e '.plugins == ["file:///keep/mine"]' "$OCD/opencode.json"
+check "uninstall removes the copies" test ! -d "$DEVKIT_HOME/plugins/opencode"
+
+case_start "plugins: Claude Code install, language option, uninstall; project scope is refused"
+dk install plugins --claude --global --lang tr >"$T/out.txt" 2>&1
+for p in mask task-tracker token-saver; do check "claude plugin install $p" grep -q "claude plugin install $p@" "$STUB_LOG"; done
+check "the language is set as a plugin option" grep -q 'claude plugin configure mask@' "$STUB_LOG"
+check "the plugin is copied to the devkit home" test -f "$DEVKIT_HOME/plugins/claude/mask/.claude-plugin/plugin.json"
+dk uninstall plugins --claude --yes --keep-tool >/dev/null 2>&1
+check "claude plugin uninstall ran" grep -q 'claude plugin uninstall mask@' "$STUB_LOG"
+dk install plugins --opencode --project "$T/proj" >"$T/out.txt" 2>&1
+check "per-project plugins are refused with a reason" grep -q 'not per project' "$T/out.txt"
+
+case_start "doctor --fix runs the install it suggests and checks again"
+OCD="$XDG_CONFIG_HOME/opencode"
+dk install basic-memory plugins --opencode --global >/dev/null 2>&1
+jq 'del(.mcp["basic-memory"])' "$OCD/opencode.json" >"$T/oc.json" && mv "$T/oc.json" "$OCD/opencode.json"
+rm -f "$OCD/cli.json"
+check_not "doctor reports the damage" dk doctor basic-memory plugins --opencode
+dk doctor basic-memory plugins --opencode --fix >"$T/out.txt" 2>&1 || true
+check "--fix brings the MCP entry back" jq -e '.mcp["basic-memory"]' "$OCD/opencode.json"
+check "--fix brings the plugin list back" jq -e '.plugins | length == 5' "$OCD/cli.json"
+check "doctor is clean after --fix" dk doctor basic-memory plugins --opencode
+check "--fix says what it ran" grep -q 'fix: devkit install' "$T/out.txt"
+
+printf '\n%s cases, %s failed checks\n' "$CASES" "$FAILS"
+[ "$FAILS" = "0" ]

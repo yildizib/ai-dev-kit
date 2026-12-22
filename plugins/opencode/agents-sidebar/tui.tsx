@@ -1,6 +1,7 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
-import { elapsed, listAgents, states, summarize, timeline } from "./agents.js"
+import { elapsed, listAgents, stateLabel, states, summarize, timeline } from "./agents.js"
+import { t } from "./i18n.js"
 
 type Row = ReturnType<typeof summarize>["active"][number]
 type Activity = ReturnType<typeof timeline>
@@ -49,7 +50,7 @@ export default Plugin.define({
             }
           }
         } catch {
-          if (!disposed) setLogs(old => new Map(old).set(id, [{ time: Date.now(), text: "Aktivite okunamadı" }]))
+          if (!disposed) setLogs(old => new Map(old).set(id, [{ time: Date.now(), text: t("ui.activityFailed") }]))
         } finally {
           pending.delete(id)
           if (!disposed && !detail && selected() === id) void messages(id, true)
@@ -124,7 +125,7 @@ export default Plugin.define({
       function duration(row: Row) {
         const { time } = row.session
         return row.live ? elapsed(now() - (time.busy ?? time.created))
-          : `${elapsed(now() - (time.idle ?? time.updated))} önce`
+          : t("ui.ago", { time: elapsed(now() - (time.idle ?? time.updated)) })
       }
 
       function detail(initial: Row) {
@@ -135,15 +136,15 @@ export default Plugin.define({
         void messages(id, true)
         ui.dialog.show(() => (
           <box paddingX={2} paddingY={1} gap={1}>
-            <text fg={states[current().state][2]}><b>{`${states[current().state][0]} ${name(current())} · ${states[current().state][1]}`}</b></text>
+            <text fg={states[current().state][2]}><b>{`${states[current().state][0]} ${name(current())} · ${stateLabel(current().state)}`}</b></text>
             <text fg={text.base} wrapMode="word">{title(current())}</text>
             <text fg={text.muted}>{`${current().session.model?.id ?? "—"} · ${duration(current())}`}</text>
-            <text fg={text.base}><b>{current().live ? "Canlı aktivite" : "Son aktiviteler"}</b></text>
+            <text fg={text.base}><b>{current().live ? t("ui.liveActivity") : t("ui.recentActivity")}</b></text>
             <scrollbox height={Math.max(4, Math.min(30, context.renderer.height - 18))} focused>
               <Show when={current().live && stream()}>
                 <text fg="#60a5fa" wrapMode="word">{stream()}</text>
               </Show>
-              <Show when={logs().get(id)?.length} fallback={<text>{logs().has(id) ? "Aktivite yok" : "Yükleniyor…"}</text>}>
+              <Show when={logs().get(id)?.length} fallback={<text>{logs().has(id) ? t("ui.noActivity") : t("ui.loading")}</text>}>
                 <For each={logs().get(id)}>{line =>
                   <text fg={text.base} wrapMode="word">{`${new Date(line.time).toLocaleTimeString("tr-TR")}  ${line.text}\n`}</text>}
                 </For>
@@ -166,9 +167,9 @@ export default Plugin.define({
 
       async function browse() {
         const row = await ui.dialog.select({
-          title: "Proje ajanları",
+          title: t("ui.projectAgents"),
           options: all().map(value => ({
-            title: `${name(value)} · ${title(value)}`, footer: `${states[value.state][0]} ${states[value.state][1]}`, value,
+            title: `${name(value)} · ${title(value)}`, footer: `${states[value.state][0]} ${stateLabel(value.state)}`, value,
           })),
         })
         if (row && !disposed) detail(row)
@@ -184,7 +185,7 @@ export default Plugin.define({
             <For each={props.rows}>{row =>
               <box flexShrink={0} onMouseDown={() => detail(row)}>
                 <text height={1} truncate fg={states[row.state][2]}>
-                  {`${states[row.state][0]} ${states[row.state][1]} · ${name(row)} · ${duration(row)}`}
+                  {`${states[row.state][0]} ${stateLabel(row.state)} · ${name(row)} · ${duration(row)}`}
                 </text>
                 <text height={1} truncate fg={text.muted}>
                   {`  ${title(row)}${row.live && logs().get(row.session.id)?.[0]?.text ? ` · ${logs().get(row.session.id)?.[0]?.text.replace(/\s+/g, " ")}` : ""}`}
@@ -200,7 +201,7 @@ export default Plugin.define({
           if (!expanded()) schedule(0)
           toggle(v => !v)
         }}>
-          <b>{`${expanded() ? "▾" : "▸"} Agents (${board().active.length} aktif · ${board().past.length} geçmiş)`}</b>
+          <b>{`${expanded() ? "▾" : "▸"} ${t("ui.header", { active: board().active.length, past: board().past.length })}`}</b>
         </text>
         <Show when={expanded()}>
           <text fg={text.muted} onMouseDown={() => setLegendOpen(v => !v)}>
@@ -211,12 +212,12 @@ export default Plugin.define({
               <text fg={state[2]} wrapMode="word">{`${state[0]} ${state[1]}`}</text>}
             </For>
           </Show>
-          <Show when={failed()}><text fg="#fb923c">Ajanlar güncellenemedi</text></Show>
-          <Show when={loaded() && !all().length}><text fg={text.muted}>Henüz alt ajan yok</text></Show>
+          <Show when={failed()}><text fg="#fb923c">{t("ui.updateFailed")}</text></Show>
+          <Show when={loaded() && !all().length}><text fg={text.muted}>{t("ui.noSubagents")}</text></Show>
           <Group label="Aktif" rows={board().active} />
           <Group label="Son oturumlar" rows={board().past.slice(0, 3)} />
           <Show when={all().length}>
-            <text fg="#60a5fa" onMouseDown={() => void browse()}>{`Tüm ajanlar (${all().length}) ›`}</text>
+            <text fg="#60a5fa" onMouseDown={() => void browse()}>{t("ui.allAgents", { count: all().length })}</text>
           </Show>
         </Show>
       </box>

@@ -1,5 +1,6 @@
 import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { t } from "./i18n.js"
 import { fold, loadMemory } from "./memory.js"
 
 type Library = Awaited<ReturnType<typeof loadMemory>>
@@ -7,11 +8,12 @@ type Group = Library["groups"][number]
 type Note = Group["items"][number]
 
 const colors = {
-  "Kararlar": "#c084fc",
-  "Öğrenilenler": "#facc15",
-  "Teknik notlar": "#60a5fa",
-  "Hatalar ve çözümler": "#fb923c",
+  decisions: "#c084fc",
+  learned: "#facc15",
+  technical: "#60a5fa",
+  troubleshooting: "#fb923c",
 }
+type Category = keyof typeof colors
 
 export default Plugin.define({
   id: "local.project-memory",
@@ -24,7 +26,7 @@ export default Plugin.define({
           <text fg={context.theme.text.base}><b>{title}</b></text>
           <text fg={context.theme.text.muted} wrapMode="word">{info}</text>
           <scrollbox height={Math.max(4, Math.min(34, context.renderer.height - 14))} focused>
-            <text fg={context.theme.text.base} wrapMode="word">{body || "İçerik yok."}</text>
+            <text fg={context.theme.text.base} wrapMode="word">{body || t("ui.noContent")}</text>
           </scrollbox>
           <text fg={context.theme.text.muted} onMouseDown={() => dialog.clear()}>Esc · Kapat</text>
         </box>
@@ -34,14 +36,14 @@ export default Plugin.define({
 
     function detail(note: Note) {
       const date = new Date(note.updated).toLocaleDateString("tr-TR")
-      const meta = [note.project, note.category, note.source, date].join(" · ")
+      const meta = [note.project, t(`category.${note.category}`), note.source, date].join(" · ")
       read(note.title, [meta, note.path, note.tags].filter(Boolean).join("\n"), note.body)
     }
 
-    async function search(notes: Note[], title = "Hafızada ara") {
+    async function search(notes: Note[], title = t("ui.searchTitle")) {
       const note = await dialog.select({
         title,
-        placeholder: "Başlık, içerik veya etiket…",
+        placeholder: t("ui.searchPlaceholder"),
         options: notes.map(value => ({ title: value.title, footer: value.project, value })),
         search(query, options) {
           const phrase = fold(query).trim()
@@ -51,11 +53,11 @@ export default Plugin.define({
       if (note) detail(note)
     }
 
-    const Section = (props: { name: string; notes: Note[] }) => {
+    const Section = (props: { name: Category; notes: Note[] }) => {
       const [open, toggle] = createSignal(false)
       return <box flexShrink={0}>
         <text height={1} truncate fg={colors[props.name]} onMouseDown={() => toggle(v => !v)}>
-          {`  ${open() ? "▾" : "▸"} ${props.name} (${props.notes.length})`}
+          {`  ${open() ? "▾" : "▸"} ${t(`category.${props.name}`)} (${props.notes.length})`}
         </text>
         <Show when={open()}>
           <For each={props.notes}>{note =>
@@ -69,7 +71,7 @@ export default Plugin.define({
 
     const Project = (props: { group: Group; active: boolean }) => {
       const [open, toggle] = createSignal(props.active)
-      const sections = Object.keys(colors).map(name => ({
+      const sections = (Object.keys(colors) as Category[]).map(name => ({
         name, notes: props.group.items.filter(note => note.category === name),
       })).filter(section => section.notes.length)
       return <box flexShrink={0}>
@@ -78,7 +80,7 @@ export default Plugin.define({
           {`${open() ? "▾" : "▸"} ${props.group.name} (${props.group.items.length})`}
         </text>
         <Show when={open()}>
-          <Show when={!sections.length}><text fg={context.theme.text.muted}>  Kayıt yok</text></Show>
+          <Show when={!sections.length}><text fg={context.theme.text.muted}>{t("ui.noEntries")}</text></Show>
           <For each={sections}>{section => <Section name={section.name} notes={section.notes} />}</For>
         </Show>
       </box>
@@ -125,16 +127,16 @@ export default Plugin.define({
         }).catch(() => undefined)
         if (disposed) return
         if (!result) {
-          await dialog.alert({ title: "OpenCode", message: "Oturum listesi okunamadı." })
+          await dialog.alert({ title: "OpenCode", message: t("ui.sessionListFailed") })
           return
         }
         const sessions = result.data.filter(item => item.id !== session.id && item.projectID === session.projectID)
         if (!sessions.length) {
-          await dialog.alert({ title: "OpenCode", message: "Bu proje için başka oturum bulunamadı." })
+          await dialog.alert({ title: "OpenCode", message: t("ui.noOtherSessions") })
           return
         }
         const selected = await dialog.select({
-          title: "OpenCode · Geçmiş oturumlar",
+          title: t("ui.sessionHistory"),
           options: sessions.map(item => ({ title: item.title || item.id, value: item })),
         })
         if (!selected || disposed) return
@@ -149,7 +151,7 @@ export default Plugin.define({
           })
           if (!disposed) read(selected.title || id, project.name, messages.join("\n\n"))
         } catch {
-          if (!disposed) await dialog.alert({ title: "OpenCode", message: "Oturum okunamadı." })
+          if (!disposed) await dialog.alert({ title: "OpenCode", message: t("ui.sessionFailed") })
         }
       }
 
@@ -166,15 +168,15 @@ export default Plugin.define({
           <b>{`${open() ? "▾" : "▸"} Memory (${library() ? notes().length : error() ? "!" : "…"})`}</b>
         </text>
         <Show when={open()}>
-          <Show when={error()}><text fg="#fb923c">Hafıza okunamadı</text></Show>
+          <Show when={error()}><text fg="#fb923c">{t("ui.memoryFailed")}</text></Show>
           <Show when={library()}>{data => <>
             <For each={data().groups}>{(group, index) =>
               <Project group={group} active={index() === 0} />}
             </For>
             <Show when={notes().length}>
-              <text fg="#60a5fa" onMouseDown={() => void search(notes())}>Hafızada ara · Tümü ›</text>
+              <text fg="#60a5fa" onMouseDown={() => void search(notes())}>{t("ui.searchAll")}</text>
             </Show>
-            <text fg={context.theme.text.muted} onMouseDown={() => void history()}>OpenCode oturumları ›</text>
+            <text fg={context.theme.text.muted} onMouseDown={() => void history()}>{t("ui.sessions")}</text>
             <For each={data().errors}>{message => <text fg="#fb923c">{message}</text>}</For>
           </>}</Show>
         </Show>

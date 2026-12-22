@@ -12,5 +12,13 @@
     "optimization"
   ],
   "hooks": "./hooks/panel.json",
-  "types": "./types/index.d.ts"
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "lang": {
+      "type": "string",
+      "title": "Language",
+      "description": "Language of the panels and messages: en or tr. Default: en.",
+      "default": "en"
+    }
+  }
 }

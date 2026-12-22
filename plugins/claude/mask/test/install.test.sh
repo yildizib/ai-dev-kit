@@ -23,6 +23,8 @@ BIN="$WORK/bin"; mkdir -p "$BIN" "$WORK/home/.claude"
 for tool in bash sh env nohup cmp ls python3 curl awk sed grep seq sleep cat cp mkdir dirname uname tr head mktemp rm date; do
   src="$(command -v "$tool" 2>/dev/null)"; [ -n "$src" ] && ln -sf "$src" "$BIN/$tool"
 done
+# The sections below describe macOS (Homebrew); pin uname so the suite gives the same answer on Linux.
+rm -f "$BIN/uname"; printf '#!/bin/sh\necho Darwin\n' > "$BIN/uname"; chmod +x "$BIN/uname"
 LOG="$WORK/calls.log"; : > "$LOG"
 
 # Stub ollama: `list` reads $WORK/models, `pull` appends, `serve` starts the fake server.

@@ -43,7 +43,7 @@ test('the pane lists a rule and takes a new one, on every surface', async ($, on
       requestId: 'mask',
       props: { title: 'Mask', isFocused: true, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
     })
-    expect(await ui.find({ type: 'Text', text: /Henüz kural yok|→/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /No rules yet|→/ })).toBeDefined()
     const field = await ui.find({ type: 'Input' })
     expect(field).toBeDefined()
     await ui.input({ plugin: 'mask', key: String(field?.key), text: `Proje Atlas ${surface}` })
@@ -52,7 +52,7 @@ test('the pane lists a rule and takes a new one, on every surface', async ($, on
   }
 })
 
-test('a file with sensitive data asks first; "Vazgeç" drops the prompt', async ($, on) => {
+test('a file with sensitive data asks first; "Cancel" drops the prompt', async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))
   on('command.register', () => ({ value: { command: 'mask' } }))
@@ -137,7 +137,7 @@ test('with the local model on, a file with only a name in it still asks first', 
   expect('drop' in out).toBe(true)
 })
 
-test('choosing "Maskeli gönder" hands the model the masked text, never the original', async ($, on) => {
+test('choosing "Mask and send" hands the model the masked text, never the original', async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))
   on('command.register', () => ({ value: { command: 'mask' } }))
@@ -146,7 +146,7 @@ test('choosing "Maskeli gönder" hands the model the masked text, never the orig
   on('process.run', () => ({ value: { exitCode: 0, stdout: 'ali@firma.com 2 milyon tl', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
     const q = (e as { questions: { question: string }[] }).questions[0]?.question ?? ''
-    return { result: { questions: (e as { questions: unknown[] }).questions, answers: { [q]: 'Maskeli gönder' } } as never }
+    return { result: { questions: (e as { questions: unknown[] }).questions, answers: { [q]: 'Mask and send' } } as never }
   })
   let seen = ''
   on('prompt.submit', (_, e) => {
@@ -215,7 +215,7 @@ test('a picture with sensitive text asks first (vision model reads it)', { optio
 
   expect(asked).toContain('foto.png')
   expect(asked).toContain('1 PHONE')
-  expect(asked).toContain('maskelenemez') // a picture cannot be masked: only send as is or cancel
+  expect(asked).toContain('cannot be masked') // a picture cannot be masked: only send as is or cancel
   expect('drop' in out).toBe(true)
 })
 
@@ -293,4 +293,81 @@ test('invoice blocks, labelled names, addresses and ids are masked', async ($, o
       'Müşteri tarafında görüşme yapıldı.',
     ].join('\n'),
   )
+})
+
+test('the Turkish language option localizes the question and its answers', { options: { lang: 'tr' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: 'ali@firma.com', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  let asked = ''
+  on('tool.call', { tool: 'AskUserQuestion' }, (_, e) => {
+    asked = JSON.stringify(e)
+    return { deny: 'dismissed' }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'bak @/tmp/rapor.xlsx' } as never)
+  expect(asked).toContain('Maskeli gönder')
+  expect(asked).toContain('Vazgeç')
+})
+
+test('secret files are blocked in any case and by every shell word', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.call', { tool: 'Read' }, () => ({ result: { content: 'x' } as never }))
+  on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: 'ok', stderr: '' } as never }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const read = await $.tool.call({ tool: 'Read', file_path: '/proj/.ENV' } as never)
+  expect(JSON.stringify(read)).toContain('secret file')
+  const aws = await $.tool.call({ tool: 'Read', file_path: '/home/u/.aws/credentials' } as never)
+  expect(JSON.stringify(aws)).toContain('secret file')
+  const bash = await $.tool.call({ tool: 'Bash', command: 'cat ~/.npmrc | head -1' } as never)
+  expect(JSON.stringify(bash)).toContain('secret file')
+  const fine = await $.tool.call({ tool: 'Bash', command: 'ls -la' } as never)
+  expect(JSON.stringify(fine)).not.toContain('secret file')
+})
+
+test('a symlink to a secret file and a Grep aimed at secrets are blocked', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', (_, e) => {
+    const cmd = (e as { argv?: string[] }).argv ?? []
+    const target = cmd[0] === 'realpath' && cmd[1] === '/proj/notes.txt' ? '/home/u/.ssh/id_rsa' : (cmd[1] ?? '')
+    return { value: { exitCode: 0, stdout: target + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('tool.call', { tool: 'Read' }, () => ({ result: { content: 'x' } as never }))
+  on('tool.call', { tool: 'Grep' }, () => ({ result: { content: 'x' } as never }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const link = await $.tool.call({ tool: 'Read', file_path: '/proj/notes.txt' } as never)
+  expect(JSON.stringify(link)).toContain('secret file')
+  const grepPath = await $.tool.call({ tool: 'Grep', pattern: 'x', path: '/proj/.env.local' } as never)
+  expect(JSON.stringify(grepPath)).toContain('secret file')
+  const grepGlob = await $.tool.call({ tool: 'Grep', pattern: 'x', path: '/proj', glob: '**/.env*' } as never)
+  expect(JSON.stringify(grepGlob)).toContain('secret file')
+  const fine = await $.tool.call({ tool: 'Grep', pattern: 'x', path: '/proj/src', glob: '*.ts' } as never)
+  expect(JSON.stringify(fine)).not.toContain('secret file')
+})
+
+test('with the model configured but Ollama down, the user is warned and the rules still mask', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', () => ({ value: { exitCode: 7, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined }
+  })
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'mail a@b.co' } as never)
+  expect(toasts.join('\n')).toContain('Ollama is not running')
+  expect(out.text).toBe('mail [MASKED:EMAIL]')
 })

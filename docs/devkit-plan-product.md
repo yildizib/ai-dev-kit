@@ -173,7 +173,21 @@ Each pack reports its project artifacts through `pack_project_paths`, with an "i
 # <<< devkit (managed) <<<
 ```
 
-- Only the necessary sub-path is ignored, not the whole directory. Some directories are committed on purpose (`.beads/`, `.serena/project.yml`).
+- AI tool state is machine-local and is never committed. devkit adds these paths, per pack, when they are not already ignored:
+
+  | Pack / agent | Ignored paths |
+  |---|---|
+  | beads | `.beads/`, `.beads.gate.lock`, `.dolt/` |
+  | serena | `.serena/` |
+  | rtk | `.rtk/` |
+  | ctx | `.context-mode/` |
+  | basic-memory | `.basic-memory/` |
+  | Claude Code | `.claude/`, `CLAUDE.local.md` |
+  | OpenCode / Codex | `.opencode/`, `.codex/` |
+  | other agents | `.agents/`, `.cursor/`, `.windsurf/`, `.gemini/`, `.continue/`, `.aider*` |
+  | secrets | `.env`, `.env.*` (except `.env.example`) |
+
+- If one of these paths is already tracked by git, devkit does not touch history. It prints the `git rm -r --cached <path>` command to run.
 - Project-level agent configuration files (`opencode.json`, `.mcp.json`, `.claude/settings.json`) are not touched, only listed in the summary.
 
 ### B8. `doctor`
@@ -235,7 +249,41 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 - Tests: `shellcheck` clean, `--dry-run` and idempotency tests under `test/`, an install test in a temporary HOME.
 - Platform: macOS and Linux. Detect the OS with `uname`, prefer Homebrew (Linuxbrew on Linux) where it is already used, and keep OS-specific code in `lib/common.sh`. Avoid macOS-only tools (use POSIX-compatible `sed`, `date`, `stat` options). Test on both.
 
-### B12. Implementation order
+### B12. The devkit home: config, state and tool data
+
+Everything devkit owns lives in `~/.devkit` (override with `DEVKIT_HOME`), created with mode 700:
+
+```
+~/.devkit/
+  config.json     language, recorded tool paths, data folders (read by the plugins)
+  state.json      every agent entry devkit wrote, so uninstall removes only those
+  backups/        timestamped copies of every file devkit changed
+  basic-memory/   Basic Memory config and database   (BASIC_MEMORY_CONFIG_DIR)
+  serena/         Serena global config and logs      (SERENA_HOME)
+```
+
+`config.json` example: `{ "lang": "en", "tools": { "bd": "/resolved/path/to/bd" }, "data": { "basic-memory": "/home/me/.devkit/basic-memory" } }`.
+
+Where a tool lets us choose its data folder, devkit points it at `~/.devkit/<tool>` through the `env` of the MCP entry it writes. Not every tool can be moved:
+
+| Pack | Relocatable data | How | Notes |
+|---|---|---|---|
+| basic-memory | yes | `BASIC_MEMORY_CONFIG_DIR` | config and database; your notes folders are separate and stay where they are |
+| serena | yes | `SERENA_HOME` | per-project `.serena/` stays in the project (git-ignored) |
+| ctx | no | none | Context Mode's own `setup` writes the agent config, so devkit delegates to it; data stays in `~/.context-mode` |
+| rtk | no | none | tool only; data stays in its standard folder |
+| beads | no | none | the database is per project in `.beads/` (git-ignored) |
+
+**Existing data is never moved silently.** If the tool already has data in its old folder (for example `~/.basic-memory`), devkit keeps using it and says so. `devkit install <pack> --migrate` copies it into `~/.devkit/<tool>`; the original stays in place.
+
+Rules shared with the plugins:
+- After installing a tool, devkit records its absolute path under `tools`. Plugins resolve a tool in this order: `DEVKIT_<TOOL>` environment variable, the recorded path, `PATH`. If nothing is found they say "run `devkit install <pack>`".
+- `lang` is set with `devkit install --lang en|tr`. Plugins pick the language in this order: `DEVKIT_LANG`, `lang` in `config.json`, the system locale, then `en`. The mask mod runs in a sandbox without file or environment access, so its language is a plugin option.
+- Older plugin versions read `~/.config/devkit/config.json`; plugins still fall back to it when `~/.devkit/config.json` does not exist.
+- `doctor` checks that every recorded path exists and is executable, and that the data folders exist.
+- Each plugin keeps its own copy of `devkit-env.js` and `i18n.js`. `scripts/check-i18n.mjs` verifies that the copies are identical and that the `en` and `tr` locale files have the same keys.
+
+### B13. Implementation order
 
 1. Skeleton: `devkit`, `lib/common.sh` (logging, `run`, dry-run, backup), `help`.
 2. `lib/agents.sh` and `lib/config.sh`: paths and writers, starting with opencode.
@@ -256,11 +304,12 @@ Shows packs, installed version, detected agent entries and scope as a table (sup
 | 1 | Copy the Claude plugins too, and shorten folder names? | Yes, yes. |
 | 2 | Install only the tool when no agent flag is given? | Yes. |
 | 3 | Are `beads` and `serena` project-scoped by default? | Yes. |
-| 4 | Commit `.beads/` and `.serena/project.yml`, ignore the cache? | Yes. |
+| 4 | Commit `.beads/` and `.serena/`? | Decided: no, all AI tool state is ignored. |
 | 5 | Should project config files (`opencode.json` etc.) go into git? | Leave alone, only list them. |
 | 6 | Is the `jq` dependency acceptable? | Yes. |
 | 7 | macOS only, or Linux too? | Decided: macOS and Linux from the start. |
-| 8 | Leave `doctor --fix` out of the first version? | Leave it out. |
+| 8 | `doctor --fix`? | Done: it runs the `devkit install ...` fixes doctor suggests, then checks again; other hints stay manual. |
 | 9 | Is `--deep` off by default? | Off. |
-| 10 | Is `~/.config/agent-tools/launch-mcp` part of devkit for `beads`? | Needs inspection first. |
-| 11 | What each tool actually creates inside a project (`.rtk`, `.context-mode`, etc.) | Verify before implementing, currently a guess. |
+| 10 | Is `~/.config/agent-tools/launch-mcp` part of devkit for `beads`? | No. It is a personal wrapper that starts servers by name from one `mcp.json`. devkit writes entries with the tool's absolute path and explicit environment, so no wrapper is needed. |
+| 11 | What each tool actually creates inside a project | Verified on Linux with the real tools: `bd init` creates `.beads/` and `.beads.gate.lock` (plus `.agents/`, `CLAUDE.md` unless `--skip-agents`, which devkit passes); `serena` creates `.serena/`; `rtk` and `context-mode` create nothing in the project (context-mode keeps its database in `~/.claude/context-mode`). `.rtk/` and `.context-mode/` stay in the ignore list as a precaution. |
+| 12 | How do plugins get installed? | Done: the `plugins` pack copies each plugin to `~/.devkit/plugins/<agent>/<name>` and lists it (`file://`, key `plugins`: server plugins in `opencode.json`, terminal UI plugins in `cli.json`); Claude Code plugins go through a local marketplace and `claude plugin install`, with `lang` set as a plugin option. An older entry for the same plugin is never loaded twice: it is left alone unless `--migrate` replaces it (backup first). |

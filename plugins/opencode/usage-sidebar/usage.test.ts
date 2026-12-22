@@ -7,13 +7,16 @@ import { join } from "node:path"
 import { readClaudeUsage, saveClaudeUsage } from "./claude.ts"
 import { currentClaudeUsage, queryClaudeUsage } from "./claude-live.ts"
 import { contextStats, countdown, fromHeaders, fromUsage, sessionUsage, tokens, percent, weeklyMeter } from "./usage.ts"
+import { setLang } from "./i18n.js"
+
+setLang("en")
 import { contextQuery, summarize } from "./savings.ts"
 
 test("Claude keeps only valid quota data and drops expired windows independently", async t => {
   const dir = await mkdtemp(join(tmpdir(), "claude-quota-"))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const file = join(dir, "claude.json")
-  assert.match((await readClaudeUsage(dir)).notice!, /bekleniyor/)
+  assert.match((await readClaudeUsage(dir)).notice!, /Waiting for quota/)
   const now = Math.floor(Date.now() / 1000)
   await saveClaudeUsage({
     five_hour: { used_percentage: 100, resets_at: now + 60, extra: "private" },
@@ -32,7 +35,7 @@ test("Claude keeps only valid quota data and drops expired windows independently
     { minutes: 10080, remaining: 75, reset: (now + 86400) * 1000 },
   ])
   await writeFile(file, "{")
-  assert.match((await readClaudeUsage(dir)).notice!, /okunamadı/)
+  assert.match((await readClaudeUsage(dir)).notice!, /could not be read/)
 })
 
 test("live Claude quota replaces the saved report, which is marked stale on failure", async t => {
@@ -49,7 +52,7 @@ test("live Claude quota replaces the saved report, which is marked stale on fail
   for (const query of [async () => { throw new Error("offline") }, async () => null, async () => ({ rate_limits: null })]) {
     const stale = await currentClaudeUsage(query, dir)
     assert.deepEqual(stale.windows, live.windows)
-    assert.match(stale.notice!, /son kayıt/)
+    assert.match(stale.notice!, /last record/)
   }
 })
 
@@ -149,6 +152,6 @@ test("session tokens exclude other providers and separate cache reads", () => {
 })
 
 test("countdown rounds up minutes and never goes negative", () => {
-  assert.equal(countdown(86399999), "1g 0sa")
-  assert.equal(countdown(-10), "0dk")
+  assert.equal(countdown(86399999), "1d 0h")
+  assert.equal(countdown(-10), "0m")
 })
