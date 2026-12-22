@@ -20,13 +20,15 @@ rc=0
 case "$mode" in
   qa) run bash /src/devkit/test/docker/qa.sh || rc=$? ;;
   e2e) run bash /src/devkit/test/docker/e2e.sh || rc=$? ;;
+  existing) run bash /src/devkit/test/docker/existing.sh || rc=$? ;;
   all)
     run bash /src/devkit/test/docker/qa.sh || rc=$?
     run bash /src/devkit/test/docker/e2e.sh || rc=$?
+    run bash /src/devkit/test/docker/existing.sh || rc=$?
     ;;
   shell) docker run --rm -it -v "$REPO:/src:ro" "$IMAGE" bash ;;
   *)
-    echo "usage: docker.sh qa|e2e|all|shell" >&2
+    echo "usage: docker.sh qa|e2e|existing|all|shell" >&2
     exit 2
     ;;
 esac
