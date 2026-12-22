@@ -135,9 +135,22 @@ Existing data is never moved silently: devkit keeps using it and prints how to `
 ## Testing
 
 ```bash
-bash devkit/test/run.sh                      # 13 cases, temporary HOME, fake tools
+bash devkit/test/run.sh                      # temporary HOME, fake tools
 bash devkit/test/docker/docker.sh all        # lint, format, plugin tests, real installs on Linux
 bash devkit/test/sandbox.sh                  # the real-install test on this machine, under /private/tmp
 ```
 
 `docker.sh` modes: `qa`, `e2e`, `existing` (a box with your own settings), `all`, `shell`. Nothing touches your real home.
+
+`PARTS` limits `qa` to what a change touched: `PARTS="devkit opencode/ssh-sidebar" bash devkit/test/docker/docker.sh qa`. `bash scripts/ci-parts.sh <base>` prints the parts for a change (`devkit`, `repo`, `opencode/<plugin>`, `claude/<plugin>`).
+
+### CI
+
+`.github/workflows/ci.yml` runs the same scripts:
+
+| When | What |
+|---|---|
+| Pull request to `develop` or `main` | Linux `qa` for the parts the change touches (`ci-parts.sh`). A docs-only change runs the repository checks only. |
+| Push to `main` (a release) or a manual run | Everything: Linux `qa`, `e2e` and `existing`, and on macOS the unit tests under bash 3.2, shellcheck and a real install in the sandbox. |
+
+The job `ci ok` is the one to require in branch protection: it passes when every job passed or was skipped on purpose. A plugin with no checks in `qa.sh` fails the run, so none goes untested.

@@ -1,0 +1,129 @@
+name: ci
+
+# Pull requests: only the parts the change touches (scripts/ci-parts.sh decides), on Linux.
+# main (a release is a merge of develop): everything, on Linux and macOS.
+# The Docker scripts under devkit/test/docker are the same ones you run locally (docker.sh qa|e2e|existing).
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: parts
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            parts="$(bash scripts/ci-parts.sh "$BASE_SHA" HEAD)"
+          else
+            parts="all"
+          fi
+          echo "parts=$parts" >>"$GITHUB_OUTPUT"
+          echo "parts: ${parts:-none}"
+
+  linux-qa:
+    name: linux qa (${{ needs.changes.outputs.parts }})
+    needs: changes
+    if: needs.changes.outputs.parts != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: lint, format, types and tests for the changed parts
+        env:
+          PARTS: ${{ needs.changes.outputs.parts }}
+        run: bash devkit/test/docker/docker.sh qa
+
+  # Everything below runs on main and on manual runs only.
+  linux-e2e:
+    name: linux e2e (real installs)
+    needs: changes
+    if: needs.changes.outputs.parts == 'all'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash devkit/test/docker/docker.sh e2e
+
+  linux-existing:
+    name: linux existing settings
+    needs: changes
+    if: needs.changes.outputs.parts == 'all'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash devkit/test/docker/docker.sh existing
+
+  macos-unit:
+    name: macos unit tests (bash 3.2)
+    needs: changes
+    if: needs.changes.outputs.parts == 'all'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: tools
+        run: brew install jq shellcheck
+      - name: macOS ships bash 3.2; devkit must run on it
+        run: |
+          /bin/bash --version | head -n 1
+          PATH="/bin:$PATH" bash devkit/test/run.sh
+      - name: syntax and shellcheck (warnings and errors)
+        run: |
+          files=(devkit/devkit devkit/lib/*.sh devkit/packs/*.sh devkit/test/*.sh devkit/test/docker/*.sh scripts/*.sh)
+          for f in "${files[@]}"; do /bin/bash -n "$f"; done
+          shellcheck -x -P SCRIPTDIR -S warning "${files[@]}"
+      - run: bash scripts/test-ci-parts.sh
+
+  macos-sandbox:
+    name: macos real install in a sandbox
+    needs: changes
+    if: needs.changes.outputs.parts == 'all'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: the agents the sandbox test reads the result with
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          curl -fsSL https://opencode.ai/install | bash
+          npm install -g @anthropic-ai/claude-code
+          {
+            echo "$HOME/.local/bin"
+            echo "$HOME/.opencode/bin"
+          } >>"$GITHUB_PATH"
+      - run: brew install jq
+      - name: real installs in an isolated HOME under /private/tmp
+        run: bash devkit/test/sandbox.sh
+
+  # One required check for branch protection: skipped jobs do not count as passed there.
+  ci-ok:
+    name: ci ok
+    needs: [changes, linux-qa, linux-e2e, linux-existing, macos-unit, macos-sandbox]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: every job passed or was skipped on purpose
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac

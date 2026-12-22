@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### repository
+- CI (`.github/workflows/ci.yml`): pull requests run only the parts a change touches (`scripts/ci-parts.sh`: devkit, repository checks, or the affected plugin) on Linux; `main` runs everything on Linux and macOS (unit tests under bash 3.2, real install in a sandbox). `docker.sh qa` takes `PARTS`, and a plugin with no checks in `qa.sh` fails the run.
+
 ### devkit
 - Tested tool versions: `devkit/versions.json` pins `basic-memory`, `serena`, `context-mode`, `bd`, `beads-mcp` and `rtk`. New installs use them; `--latest` installs the newest; `--update` moves an installed tool to the tested version. `doctor` warns when a tool differs from the tested version.
 - Plugins one at a time: `install`, `uninstall`, `doctor` and `list` accept plugin names, `install plugins --skip a,b` leaves some out, and the new `devkit enable|disable plugins <name>... | all` turns a plugin off and on without uninstalling it. Disabled and skipped plugins are remembered, so a later install or `doctor --fix` does not bring them back. `devkit list plugins` shows every plugin per agent.

@@ -37,6 +37,8 @@ for t in basic-memory serena bd beads-mcp context-mode rtk; do printf '  %-14s %
 check "basic-memory installed" command -v basic-memory
 check "serena installed" command -v serena
 check "bd installed" command -v bd
+check "bd really runs (an installed binary can still fail to start)" bd version
+check "rtk really runs" rtk --version
 check "beads-mcp installed" command -v beads-mcp
 check "context-mode installed" command -v context-mode
 check "rtk installed" command -v rtk
