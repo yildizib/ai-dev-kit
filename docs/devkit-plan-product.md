@@ -297,6 +297,22 @@ Rules shared with the plugins:
 
 ---
 
+## C) Release 0.2.0: stability and shared task tracker
+
+Goal: a devkit that keeps working when upstream tools change, tells you when something is broken, and has one task tracker for all three agents. Work in this order; each step is its own commit on `develop`.
+
+| # | Item | Decision |
+|---|---|---|
+| 1 | Pinned tool versions | `devkit/versions.json` holds tested versions of every tool. Install uses them by default; `--latest` installs the newest. `doctor` warns when the installed version differs from the tested one. Replaces `@latest`, `--prerelease=allow` and unpinned `npm`/`uv` installs. |
+| 2 | CI | Every push: only the parts that changed (devkit, or the affected plugin). Release: the full suite (Docker `qa`, `e2e`, `existing`, plus macOS unit tests, shellcheck and bash 3.2). A weekly scheduled e2e catches upstream changes early. E2e checks that `bd version` really runs, not only that `bd` is installed. |
+| 3 | `doctor` finds broken paths | Plugin, MCP, marketplace and statusline entries that point at a path that no longer exists are reported, with the `devkit install ... --migrate` fix. |
+| 4 | Backups | `devkit backups list` and `devkit restore <file\|timestamp>`; keep the last 10 backups per file. |
+| 5 | Lock | A `mkdir` lock so two devkit runs never write state at the same time. |
+| 6 | `install.sh` and `devkit self-update` | Downloads a release tag; depends on item 1. |
+| 7 | Statusline | A small, shared "status" core produces the data (quota, tokens, savings, open tasks). Per-agent adapters write the setting: Claude through `statusLine.command` first. `agent_set_statusline` follows the MCP rules (recorded, own settings need `--force`, `doctor` checks, `uninstall` restores). Codex only offers an experimental MCP provider, so it comes later and opt-in. OpenCode needs nothing: the usage sidebar already is its status surface. |
+| 8 | mask | If Ollama, python3 or the PDF/image tools are missing, mask does not fail: regex masking keeps working and one short notice is shown per session (detail in `doctor`). PDF and image reading becomes a generic core with a macOS adapter (PDFKit, Vision) and a Linux adapter (`pdftotext`, `tesseract`); with no adapter the file is reported as "not scanned". |
+| 9 | task-tracker for all agents | The Claude `task-tracker` becomes shared. `task-core` (model, storage, tool definitions) is one copy checked like the i18n files; adapters: Claude (existing), OpenCode (server plugin tools and a sidebar pane), Codex (MCP server and a skill, no pane). Tasks live in `.devkit/tasks.json`, outside git like all AI state; the old `.claude/tasks.json` is moved on first run. Codex plugin options are researched first. `beads` stays an optional pack. |
+
 ## Open questions and suggested defaults
 
 | # | Question | Suggestion |
