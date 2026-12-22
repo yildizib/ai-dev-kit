@@ -4,15 +4,16 @@ pack_describe() { echo "Task tracking that lives in the repository (Beads)"; }
 pack_default_scope() { echo project; }
 pack_tools() { printf '%s\n' bd beads-mcp; }
 pack_install_tool() {
-  if [ -z "$(locate bd)" ]; then
+  # Homebrew installs whatever version its formula has; only the npm route is pinned.
+  if should_install bd; then
     if have brew; then
       run brew install beads
     elif have npm; then
-      run npm install -g @beads/bd
+      run npm install -g "@beads/bd$(pin_suffix bd @)"
     else die "install beads with Homebrew (brew install beads) or npm (npm install -g @beads/bd)"; fi
   fi
   have uv || die "uv is required to install beads-mcp: https://docs.astral.sh/uv/"
-  [ -n "$(locate beads-mcp)" ] || run uv tool install beads-mcp
+  if should_install beads-mcp; then run uv tool install "beads-mcp$(pin_suffix beads-mcp ==)"; fi
 }
 pack_uninstall_tool() {
   if have brew && brew list --formula beads >/dev/null 2>&1; then

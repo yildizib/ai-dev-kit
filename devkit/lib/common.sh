@@ -87,6 +87,34 @@ version_of() {
   printf '%s' "$out"
 }
 
+# ---- tested tool versions ------------------------------------------------
+# versions.json lists the version of every tool that devkit's tests ran against.
+# DEVKIT_VERSIONS points at another file (the unit tests use it).
+versions_file() { printf '%s' "${DEVKIT_VERSIONS:-$DEVKIT_ROOT/versions.json}"; }
+
+# tested_version tool: the tested version, or empty when the tool is not listed.
+tested_version() {
+  [ -f "$(versions_file)" ] || return 0
+  jq -r --arg t "$1" '.[$t] // empty' "$(versions_file)"
+}
+
+# pinned_version tool: the version to install. Empty with --latest.
+pinned_version() {
+  [ "${LATEST:-0}" = "1" ] && return 0
+  tested_version "$1"
+}
+
+# pin_suffix tool sep: "==1.2.3" or "@1.2.3" for the pinned version, nothing when there is none.
+pin_suffix() {
+  local v
+  v="$(pinned_version "$1")"
+  [ -z "$v" ] || printf '%s%s' "$2" "$v"
+  return 0
+}
+
+# semver_of text: the first x.y.z in the text, or empty.
+semver_of() { printf '%s' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true; }
+
 # ---- doctor result lines -------------------------------------------------
 JSON_ROWS=""
 JSON_OUT=0

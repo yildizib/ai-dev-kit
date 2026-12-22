@@ -48,6 +48,8 @@ Other flags:
   --yes, -y     do not ask
   --force       replace an MCP entry that devkit did not write
   --migrate     copy existing tool data into ~/.devkit (originals stay)
+  --latest      install the newest version of a tool instead of the tested one
+  --update      install: reinstall a tool whose version differs from the tested one
   --keep-tool   uninstall: remove the agent config only
   --lang en|tr  language for devkit's plugins
   --deep        doctor: also start the tools
@@ -86,6 +88,8 @@ main() {
   FORCE=0
   KEEP_TOOL=0
   MIGRATE=0
+  LATEST=0
+  UPDATE=0
   LANG_OPT=""
   local requested="" all=0 arg
   while [ $# -gt 0 ]; do
@@ -105,6 +109,8 @@ main() {
       --yes | -y) YES=1 ;;
       --force) FORCE=1 ;;
       --migrate) MIGRATE=1 ;;
+      --latest) LATEST=1 ;;
+      --update) UPDATE=1 ;;
       --keep-tool) KEEP_TOOL=1 ;;
       --deep) DEEP=1 ;;
       --fix) FIX=1 ;;

@@ -5,7 +5,7 @@ pack_describe() { echo "Keeps large command output out of the conversation (Cont
 pack_tools() { echo context-mode; }
 pack_install_tool() {
   have npm || die "npm is required to install context-mode"
-  run npm install -g context-mode
+  run npm install -g "context-mode$(pin_suffix context-mode @)"
 }
 pack_uninstall_tool() { run npm uninstall -g context-mode; }
 pack_data_name() { :; } # CONTEXT_MODE_DATA_DIR cannot be set through its own setup; it keeps ~/.context-mode

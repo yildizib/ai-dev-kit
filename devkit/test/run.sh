@@ -9,6 +9,7 @@ DEVKIT="$ROOT/devkit"
 FAILS=0
 CASES=0
 SANDBOX="$(mktemp -d)"
+export DEVKIT_ISOLATED=1 # tool lookup stays on PATH and the temporary HOME, never the real Homebrew folders
 trap 'rm -rf "$SANDBOX"' EXIT
 
 # ---- fake tools ---------------------------------------------------------------
@@ -38,6 +39,9 @@ new_env() {
   : >"$STUB_LOG"
 }
 dk() { "$DEVKIT" "$@"; }
+# The fake tools all report 9.9.9, so that is the "tested" version unless a case says otherwise.
+printf '{"basic-memory":"9.9.9","serena":"9.9.9","context-mode":"9.9.9","bd":"9.9.9","beads-mcp":"9.9.9","rtk":"9.9.9"}\n' >"$SANDBOX/versions.json"
+export DEVKIT_VERSIONS="$SANDBOX/versions.json"
 snapshot() { (cd "$HOME" && find . -type f -not -path './.devkit/backups/*' -exec shasum {} + 2>/dev/null | sort | shasum); }
 
 pass() { printf '  pass  %s\n' "$1"; }
@@ -250,6 +254,34 @@ check "--fix brings the MCP entry back" jq -e '.mcp["basic-memory"]' "$OCD/openc
 check "--fix brings the plugin list back" jq -e '.plugins | length == 5' "$OCD/cli.json"
 check "doctor is clean after --fix" dk doctor basic-memory plugins --opencode
 check "--fix says what it ran" grep -q 'fix: devkit install' "$T/out.txt"
+
+case_start "install uses the tested versions, --latest does not"
+printf '{"basic-memory":"1.2.3","serena":"2.0.0","context-mode":"3.1.4"}\n' >"$T/versions.json"
+rm "$STUBS/basic-memory" "$STUBS/serena" "$STUBS/context-mode"
+DEVKIT_VERSIONS="$T/versions.json" dk install basic-memory serena ctx --dry-run >"$T/out.txt" 2>&1
+check "basic-memory is pinned" grep -q 'uv tool install basic-memory==1.2.3' "$T/out.txt"
+check "serena is pinned" grep -q 'serena-agent==2.0.0' "$T/out.txt"
+check "context-mode is pinned" grep -q 'npm install -g context-mode@3.1.4' "$T/out.txt"
+DEVKIT_VERSIONS="$T/versions.json" dk install basic-memory serena ctx --latest --dry-run >"$T/out.txt" 2>&1
+check "--latest installs without a version" grep -qE 'uv tool install basic-memory( |$)' "$T/out.txt"
+check "--latest keeps serena on its newest release" grep -q 'serena-agent@latest' "$T/out.txt"
+for tool in basic-memory serena context-mode; do make_stub "$tool"; done
+
+case_start "doctor warns about an untested version, --update reinstalls it"
+printf '{"basic-memory":"1.2.3"}\n' >"$T/versions.json"
+export DEVKIT_VERSIONS="$T/versions.json"
+dk install basic-memory >"$T/out.txt" 2>&1
+check_not "a plain install leaves the tool alone" grep -q 'uv tool install' "$STUB_LOG"
+code=0
+dk doctor basic-memory >"$T/out.txt" 2>&1 || code=$?
+check "an untested version exits 1" test "$code" = "1"
+check "the warning names both versions" grep -q 'basic-memory 9.9.9 is not the tested version 1.2.3' "$T/out.txt"
+check "the hint is --update" grep -q 'devkit install basic-memory --update' "$T/out.txt"
+dk install basic-memory --update --latest >"$T/out.txt" 2>&1
+check_not "--update with --latest has no version to move to" grep -q 'uv tool install' "$STUB_LOG"
+dk install basic-memory --update >"$T/out.txt" 2>&1
+check "--update installs the tested version" grep -q 'uv tool install basic-memory==1.2.3' "$STUB_LOG"
+export DEVKIT_VERSIONS="$SANDBOX/versions.json"
 
 printf '\n%s cases, %s failed checks\n' "$CASES" "$FAILS"
 [ "$FAILS" = "0" ]

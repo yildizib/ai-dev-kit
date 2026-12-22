@@ -57,6 +57,10 @@ Without an agent flag only the tool is installed. `serena` and `beads` are proje
 | `--force` | replace an MCP entry with the same name that devkit did not write |
 | `--migrate` | copy existing tool data (for example `~/.basic-memory`) into `~/.devkit`, the original stays; for `plugins`, replace entries that point at an older plugin folder |
 | `--lang en\|tr` | language for devkit's plugins, stored in `~/.devkit/config.json` |
+| `--latest` | install the newest version of a tool instead of the tested one |
+| `--update` | reinstall a tool whose version is not the tested one |
+
+Tool versions: `devkit/versions.json` lists the version each tool had when devkit's tests passed. A new install uses it (`uv tool install basic-memory==X`, `npm install -g context-mode@X`). Homebrew, cargo and the `rtk` installer cannot pin a version, so for those tools the file is only used by `doctor`. `--update` moves an installed tool to the tested version; `--latest` skips the pin.
 
 ```bash
 devkit install all --opencode --claude --codex --global
@@ -79,7 +83,7 @@ Removes only the entries recorded in `~/.devkit/state.json` and the `devkit (man
 devkit doctor [<pack>...] [agent flags] [--project <path>] [--deep] [--fix] [--json]
 ```
 
-Reports `OK`, `WARN` or `FAIL` per pack: tool present, agent entries valid, data folder, and the command that fixes a problem. `--deep` also starts the tools. `--json` prints machine-readable rows. The exit code is non-zero when any check fails.
+Reports `OK`, `WARN` or `FAIL` per pack: tool present, installed version against the tested one (`versions.json`), agent entries valid, data folder, and the command that fixes a problem. `--deep` also starts the tools. `--json` prints machine-readable rows. The exit code is non-zero when any check fails.
 
 `--fix` runs the `devkit install ...` commands that doctor suggests (each once, with `--yes`), then checks again. Other suggestions, such as `git rm --cached`, are listed for you to run yourself.
 

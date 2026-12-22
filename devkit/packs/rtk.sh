@@ -4,6 +4,7 @@ RTK_INSTALLER_URL="https://raw.githubusercontent.com/rtk-ai/rtk/master/install.s
 pack_describe() { echo "Condenses terminal output to save tokens (RTK)"; }
 pack_tools() { echo rtk; }
 # Homebrew first, then cargo, then the project's own installer (only after you confirm: it runs a downloaded script).
+# None of these routes can pin a version, so rtk is only checked by doctor against versions.json.
 pack_install_tool() {
   if have brew; then
     run brew install rtk

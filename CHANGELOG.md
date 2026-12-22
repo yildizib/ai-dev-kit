@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### devkit
+- Tested tool versions: `devkit/versions.json` pins `basic-memory`, `serena`, `context-mode`, `bd`, `beads-mcp` and `rtk`. New installs use them; `--latest` installs the newest; `--update` moves an installed tool to the tested version. `doctor` warns when a tool differs from the tested version.
+
 ## 0.1.0 (2026-12-22)
 
 First release.

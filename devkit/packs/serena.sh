@@ -5,7 +5,10 @@ pack_default_scope() { echo project; }
 pack_tools() { echo serena; }
 pack_install_tool() {
   have uv || die "uv is required to install serena: https://docs.astral.sh/uv/"
-  run uv tool install -p 3.13 serena-agent@latest --prerelease=allow
+  local spec
+  spec="serena-agent$(pin_suffix serena ==)"
+  [ "$spec" != "serena-agent" ] || spec="serena-agent@latest"
+  run uv tool install -p 3.13 "$spec" --prerelease=allow
 }
 pack_uninstall_tool() { run uv tool uninstall serena-agent; }
 pack_data_name() { echo serena; }

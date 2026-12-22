@@ -313,6 +313,8 @@ Goal: a devkit that keeps working when upstream tools change, tells you when som
 | 8 | mask | If Ollama, python3 or the PDF/image tools are missing, mask does not fail: regex masking keeps working and one short notice is shown per session (detail in `doctor`). PDF and image reading becomes a generic core with a macOS adapter (PDFKit, Vision) and a Linux adapter (`pdftotext`, `tesseract`); with no adapter the file is reported as "not scanned". |
 | 9 | task-tracker for all agents | The Claude `task-tracker` becomes shared. `task-core` (model, storage, tool definitions) is one copy checked like the i18n files; adapters: Claude (existing), OpenCode (server plugin tools and a sidebar pane), Codex (MCP server and a skill, no pane). Tasks live in `.devkit/tasks.json`, outside git like all AI state; the old `.claude/tasks.json` is moved on first run. Codex plugin options are researched first. `beads` stays an optional pack. |
 
+Found while doing item 1: the unit tests (`devkit/test/run.sh`) did not run in isolated mode, so `locate` also looked in `/opt/homebrew/bin` and `/usr/local/bin` and found real tools on the developer's machine (a real `context-mode` hid a missing stub). Fixed: `run.sh` now exports `DEVKIT_ISOLATED=1`. Rule from now on: every test runner (unit, Docker, sandbox) must set it, and a test must never depend on what is installed on the host.
+
 ## Open questions and suggested defaults
 
 | # | Question | Suggestion |

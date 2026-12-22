@@ -57,15 +57,26 @@ probe() {
 pack_version() { probe "$1" --version 2>/dev/null | head -n 1 || true; }
 
 # ---- install ---------------------------------------------------------------
+# should_install tool: the tool is missing, or --update was given and its version is not the tested one.
+should_install() {
+  local path want got
+  path="$(locate "$1")"
+  [ -n "$path" ] || return 0
+  [ "$UPDATE" = "1" ] || return 1
+  want="$(pinned_version "$1")"
+  got="$(semver_of "$(pack_version "$path")")"
+  [ -n "$want" ] && [ -n "$got" ] && [ "$want" != "$got" ]
+}
+
 install_tool() {
   local tool bin path
   bin="$(pack_main_tool)"
   [ -n "$bin" ] || return 0 # a pack without a tool (plugins)
-  if [ -n "$bin" ] && [ -n "$(locate "$bin")" ]; then
-    ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
-  else
-    info "$PACK  installing $bin"
+  if should_install "$bin"; then
+    info "$PACK  installing $bin $(pinned_version "$bin")"
     pack_install_tool
+  else
+    ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
   fi
   local tools
   tools="$(pack_tools)"
@@ -233,7 +244,7 @@ with_timeout() {
 }
 
 doctor_pack() {
-  local tool path recorded data legacy agent scope project file name want tools entries paths p probe
+  local tool path recorded data legacy agent scope project file name want tools entries paths p probe shown got tested
   tools="$(pack_tools)"
   while IFS= read -r tool; do
     [ -n "$tool" ] || continue
@@ -242,7 +253,13 @@ doctor_pack() {
     if [ -z "$path" ]; then
       report FAIL "$PACK" "$tool not found" "devkit install $PACK"
     else
-      report OK "$PACK" "$tool $(pack_version "$path")"
+      shown="$(pack_version "$path")"
+      report OK "$PACK" "$tool $shown"
+      got="$(semver_of "$shown")"
+      tested="$(tested_version "$tool")"
+      if [ -n "$got" ] && [ -n "$tested" ] && [ "$got" != "$tested" ]; then
+        report WARN "$PACK" "$tool $got is not the tested version $tested" "devkit install $PACK --update"
+      fi
       if [ -z "$recorded" ]; then
         report WARN "$PACK" "$tool path not recorded in config.json" "devkit install $PACK"
       elif [ ! -x "$recorded" ]; then
