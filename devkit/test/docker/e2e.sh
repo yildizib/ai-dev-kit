@@ -150,6 +150,25 @@ check "doctor is clean for plugins" dk doctor plugins --opencode --claude
 rm -f "$HOME/.config/opencode/cli.json"
 check "doctor --fix restores a deleted cli.json" bash -c "'$DK' doctor plugins --opencode --fix >/dev/null 2>&1; jq -e '.plugins | length == 5' '$HOME/.config/opencode/cli.json'"
 
+step "6c. disable and enable plugins, as OpenCode v2 and the Claude CLI see them"
+dk disable plugins usage-sidebar token-saver
+check "disabled OpenCode plugin is out of the config" jq -e '[.plugins[] | select(contains("usage-sidebar"))] | length == 0' "$OC"
+check "OpenCode v2 no longer loads it" bash -c "! opencode debug config 2>/dev/null | sed 's/\\x1b\\[[0-9;]*m//g' | grep -q '.devkit/plugins/opencode/usage-sidebar'"
+check "its copy is kept" test -d "$HOME/.devkit/plugins/opencode/usage-sidebar"
+claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$HOME/plugin-list.txt"
+check "the Claude CLI shows token-saver as disabled" bash -c "grep -A4 token-saver '$HOME/plugin-list.txt' | grep -qi disabled"
+check "doctor is clean with disabled plugins" dk doctor plugins --opencode --claude
+dk install plugins --opencode --claude
+check "a plain install keeps them disabled" jq -e '[.plugins[] | select(contains("usage-sidebar"))] | length == 0' "$OC"
+claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$HOME/plugin-list.txt"
+check "and the Claude CLI still shows token-saver as disabled" bash -c "grep -A4 token-saver '$HOME/plugin-list.txt' | grep -qi disabled"
+check "a plain install over a disabled plugin gives no warning" bash -c "! '$DK' install plugins --claude 2>&1 | grep -q 'could not disable'"
+dk enable plugins usage-sidebar token-saver
+check "OpenCode plugin is back" jq -e '[.plugins[] | select(contains("usage-sidebar"))] | length == 1' "$OC"
+claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$HOME/plugin-list.txt"
+check "the Claude CLI shows token-saver as enabled" bash -c "grep -A4 token-saver '$HOME/plugin-list.txt' | grep -qi enabled"
+check "doctor is clean after enable" dk doctor plugins --opencode --claude
+
 step "7. uninstall"
 dk uninstall beads serena rtk --project "$HOME/proj" --opencode --keep-tool --yes
 check "project entry removed" jq -e '(.mcp // {}) | has("beads") | not' "$HOME/proj/opencode.json"

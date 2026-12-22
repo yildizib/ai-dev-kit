@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The commands: install, uninstall, doctor, list.
+# The commands: install, uninstall, enable, disable, doctor, list.
 # Flags arrive as globals set by the entry script:
 #   AGENTS (space list), GLOBAL (0/1), PROJECT (absolute path or empty), DRY_RUN, YES,
-#   DEEP, FORCE, KEEP_TOOL, MIGRATE.
+#   DEEP, FORCE, KEEP_TOOL, MIGRATE, PLUGIN_NAMES and PLUGIN_SKIP (space lists, see packs/plugins.sh).
 
 # scopes_for_pack: "global", "project", both, or "none" when a project pack has no scope given.
 scopes_for_pack() {
@@ -201,10 +201,13 @@ uninstall_pack() {
     if [ -z "$PROJECT" ] && [ "$GLOBAL" = "1" ] && [ "$scope" != "global" ]; then continue; fi
     if [ "$file" = "-" ]; then
       # stdin of the tool must not be the entry list this loop is reading
-      pack_unconfigure_agent "$agent" "$scope" "$project" </dev/null || true
+      local rc=0
+      pack_unconfigure_agent "$agent" "$scope" "$project" </dev/null || rc=$?
+      [ "$rc" != "3" ] || continue # the pack had nothing to remove for this agent
     else
       agent_unset_mcp "$agent" "$file" "$name" </dev/null
     fi
+    if pack_partial "$agent"; then continue; fi # part of the setup is still there: keep the record
     state_remove "$PACK" "$agent" "$scope" "$project" "$name"
     if is_dry; then plan "$PACK  $agent: would remove $name"; else ok "$PACK  removed $name from $agent ($scope)"; fi
   done <<<"$entries"
@@ -212,7 +215,7 @@ uninstall_pack() {
   local data
   data="$(cfg_get ".data[\"$PACK\"]")"
   [ -n "$data" ] && info "$PACK  data kept in $data (delete it yourself if you no longer need it)"
-  if [ "$KEEP_TOOL" != "1" ] && [ -z "$AGENTS" ] && [ -z "$PROJECT" ]; then
+  if [ "$KEEP_TOOL" != "1" ] && [ -z "$AGENTS" ] && [ -z "$PROJECT" ] && [ -z "$PLUGIN_NAMES" ]; then
     if confirm "Remove the $PACK tools too?"; then
       pack_uninstall_tool
       cfg_unset_pack "$PACK"
@@ -231,6 +234,17 @@ cmd_uninstall() {
     pack_load "$p"
     uninstall_pack
   done
+  is_dry && info "" && info "Dry run: nothing was changed."
+  return 0
+}
+
+# ---- enable / disable plugins ------------------------------------------------
+# cmd_toggle verb: devkit enable|disable plugins <name>... | all
+cmd_toggle() {
+  command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
+  ensure_home
+  pack_load plugins
+  plugins_toggle "$1"
   is_dry && info "" && info "Dry run: nothing was changed."
   return 0
 }
@@ -387,6 +401,11 @@ cmd_doctor() {
 # ---- list --------------------------------------------------------------------
 cmd_list() {
   command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
+  if [ "$SELECTED" = "plugins" ]; then # devkit list plugins: one row per plugin and agent
+    pack_load plugins
+    plugins_list
+    return 0
+  fi
   local p tool path n rows=""
   for p in $PACKS; do
     pack_load "$p"

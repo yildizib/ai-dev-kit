@@ -243,6 +243,112 @@ check "claude plugin uninstall ran" grep -q 'claude plugin uninstall mask@' "$ST
 dk install plugins --opencode --project "$T/proj" >"$T/out.txt" 2>&1
 check "per-project plugins are refused with a reason" grep -q 'not per project' "$T/out.txt"
 
+case_start "plugins: the registry matches the plugin folders, list shows every plugin"
+dk list plugins --json >"$T/list.json"
+want="$(find "$ROOT/../plugins/opencode" "$ROOT/../plugins/claude" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')"
+got="$(jq -r '[.[].plugin] | unique | sort | join(" ")' "$T/list.json")"
+check "every plugin folder is in the registry, and nothing else" test "$want" = "$got "
+check "nothing is installed yet" jq -e 'all(.[]; .status == "not installed")' "$T/list.json"
+dk list plugins --claude >"$T/out.txt" 2>&1
+check "the text list can be limited to one agent" bash -c "grep -q token-saver '$T/out.txt' && ! grep -q usage-sidebar '$T/out.txt'"
+
+case_start "plugins: install by name and --skip; a skipped plugin stays out until named"
+OCD="$XDG_CONFIG_HOME/opencode"
+dk install plugins ssh-sidebar --opencode --global >"$T/out.txt" 2>&1
+check "only the named plugin is listed" jq -e '.plugins == ["file://'"$DEVKIT_HOME"'/plugins/opencode/ssh-sidebar"]' "$OCD/cli.json"
+check "the others are not copied" test ! -d "$DEVKIT_HOME/plugins/opencode/usage-sidebar"
+dk install plugins --opencode --global --skip agents-sidebar,usage-sidebar >"$T/out.txt" 2>&1
+check "a skipped terminal plugin is left out" jq -e '[.plugins[] | select(contains("agents-sidebar"))] | length == 0' "$OCD/cli.json"
+check "a skipped server plugin is left out" jq -e '[.plugins[] | select(contains("usage-sidebar"))] | length == 0' "$OCD/opencode.json"
+check "the rest are installed" jq -e '(.plugins | length) == 4' "$OCD/cli.json"
+check "the skip is recorded" jq -e '.plugins.opencode["agents-sidebar"] == "skipped"' "$DEVKIT_HOME/state.json"
+dk install plugins --opencode --global >"$T/out.txt" 2>&1
+check "a plain install does not bring it back" jq -e '[.plugins[] | select(contains("agents-sidebar"))] | length == 0' "$OCD/cli.json"
+check "it says how to install it" grep -q 'was skipped earlier' "$T/out.txt"
+check "doctor accepts a skipped plugin" dk doctor plugins --opencode
+dk install plugins agents-sidebar --opencode --global >/dev/null 2>&1
+check "naming it installs it" jq -e '[.plugins[] | select(contains("agents-sidebar"))] | length == 1' "$OCD/cli.json"
+check "and clears the skip" jq -e '(.plugins.opencode // {}) | has("agents-sidebar") | not' "$DEVKIT_HOME/state.json"
+
+case_start "plugins: disable and enable for OpenCode"
+OCD="$XDG_CONFIG_HOME/opencode"
+mkdir -p "$OCD"
+printf '{"plugins":["file:///keep/mine"]}\n' >"$OCD/cli.json"
+dk install plugins --opencode --global >/dev/null 2>&1
+before="$(snapshot)"
+dk disable plugins ssh-sidebar --opencode --dry-run >"$T/out.txt" 2>&1
+check "a dry run changes nothing" test "$before" = "$(snapshot)"
+dk disable plugins ssh-sidebar --opencode >"$T/out.txt" 2>&1
+check "disable takes the plugin out of the config" jq -e '[.plugins[] | select(contains("ssh-sidebar"))] | length == 0' "$OCD/cli.json"
+check "the other plugins and the user's own entry stay" jq -e '(.plugins | length) == 5 and (.plugins | index("file:///keep/mine"))' "$OCD/cli.json"
+check "the copy stays" test -d "$DEVKIT_HOME/plugins/opencode/ssh-sidebar"
+check "the state says disabled" jq -e '.plugins.opencode["ssh-sidebar"] == "disabled"' "$DEVKIT_HOME/state.json"
+dk install plugins --opencode --global >"$T/out.txt" 2>&1
+check "install does not turn it back on" jq -e '[.plugins[] | select(contains("ssh-sidebar"))] | length == 0' "$OCD/cli.json"
+check "install says how to enable it" grep -q 'devkit enable plugins ssh-sidebar' "$T/out.txt"
+dk doctor plugins --opencode >"$T/out.txt" 2>&1
+check "doctor reports it as disabled, not as a problem" grep -q 'ssh-sidebar is disabled' "$T/out.txt"
+dk list plugins --opencode >"$T/out.txt" 2>&1
+check "list shows it as disabled" grep -qE 'ssh-sidebar +disabled' "$T/out.txt"
+dk enable plugins ssh-sidebar --opencode >/dev/null 2>&1
+check "enable puts it back" jq -e '[.plugins[] | select(contains("ssh-sidebar"))] | length == 1' "$OCD/cli.json"
+check "and clears the state" jq -e '(.plugins.opencode // {}) | has("ssh-sidebar") | not' "$DEVKIT_HOME/state.json"
+dk disable plugins all --opencode >/dev/null 2>&1
+check "disable all empties both OpenCode files of devkit's plugins" bash -c "jq -e '.plugins == [\"file:///keep/mine\"]' '$OCD/cli.json' && jq -e '.plugins == []' '$OCD/opencode.json'"
+check "disable all also covers a plugin that was never touched" jq -e '.plugins.opencode | length == 7' "$DEVKIT_HOME/state.json"
+dk enable plugins all --opencode >/dev/null 2>&1
+check "enable all brings every plugin back" bash -c "jq -e '.plugins | length == 6' '$OCD/cli.json' && jq -e '.plugins | length == 2' '$OCD/opencode.json'"
+check "doctor is clean again" dk doctor plugins --opencode
+
+case_start "plugins: disable and enable for Claude Code, with or without an agent flag"
+dk install plugins --claude --global >/dev/null 2>&1
+dk disable plugins token-saver --claude >"$T/out.txt" 2>&1
+check "claude plugin disable ran" grep -q 'claude plugin disable token-saver@' "$STUB_LOG"
+check "the state says disabled" jq -e '.plugins.claude["token-saver"] == "disabled"' "$DEVKIT_HOME/state.json"
+: >"$STUB_LOG"
+dk install plugins --claude --global >/dev/null 2>&1
+check "a later install leaves it disabled" grep -q 'claude plugin disable token-saver@' "$STUB_LOG"
+check "doctor accepts a disabled Claude plugin" bash -c "'$DEVKIT' doctor plugins token-saver --claude 2>&1 | grep -q 'token-saver is disabled'"
+dk enable plugins token-saver --claude >/dev/null 2>&1
+check "claude plugin enable ran" grep -q 'claude plugin enable token-saver@' "$STUB_LOG"
+check "the state is clear" jq -e '(.plugins.claude // {}) | has("token-saver") | not' "$DEVKIT_HOME/state.json"
+: >"$STUB_LOG"
+dk disable mask >"$T/out.txt" 2>&1
+check "a plugin name alone works for every agent that has it" grep -q 'claude plugin disable mask@' "$STUB_LOG"
+check "and says nothing about agents that do not" test ! -s "$T/out.txt" -o -z "$(grep -i 'has no plugin' "$T/out.txt" || true)"
+
+case_start "plugins: mistakes are refused with a reason"
+check_not "an unknown plugin" dk disable plugins nope
+dk disable plugins nope >"$T/out.txt" 2>&1 || true
+check "the error lists the plugins" grep -q 'unknown pack or plugin: nope' "$T/out.txt"
+check_not "disable without names" dk disable plugins
+check_not "--skip with an unknown plugin" dk install plugins --skip nope
+check_not "--skip outside install" dk uninstall plugins --skip mask
+check_not "enable on a tool pack" dk enable serena
+check_not "all together with names" dk disable plugins all mask
+dk disable mask --opencode >"$T/out.txt" 2>&1
+check "an agent without that plugin is named in a warning" grep -q 'opencode has no plugin named mask' "$T/out.txt"
+dk disable plugins all --codex >"$T/out.txt" 2>&1
+check "codex has no plugins yet" grep -q 'no Codex plugins' "$T/out.txt"
+dk disable ssh-sidebar --opencode >"$T/out.txt" 2>&1
+check "a plugin that is not installed is reported" grep -q 'not installed' "$T/out.txt"
+
+case_start "plugins: uninstall one plugin, or all of an agent's plugins"
+OCD="$XDG_CONFIG_HOME/opencode"
+dk install plugins --opencode --global >/dev/null 2>&1
+dk disable plugins ssh-sidebar --opencode >/dev/null 2>&1
+dk uninstall plugins ssh-sidebar worktree-sidebar --opencode --yes >"$T/out.txt" 2>&1
+check "the named plugins are gone from the config" jq -e '(.plugins | length) == 3' "$OCD/cli.json"
+check "their copies are gone" test ! -d "$DEVKIT_HOME/plugins/opencode/ssh-sidebar" -a ! -d "$DEVKIT_HOME/plugins/opencode/worktree-sidebar"
+check "the other copies stay" test -d "$DEVKIT_HOME/plugins/opencode/usage-sidebar"
+check "the disabled state of a removed plugin is dropped" jq -e '(.plugins.opencode // {}) | has("ssh-sidebar") | not' "$DEVKIT_HOME/state.json"
+check "devkit still records the OpenCode setup" jq -e '(.managed | length) == 1' "$DEVKIT_HOME/state.json"
+dk uninstall plugins --opencode --yes >/dev/null 2>&1
+check "uninstalling the rest removes the record" jq -e '.managed | length == 0' "$DEVKIT_HOME/state.json"
+check "and every plugin state" jq -e '(.plugins.opencode // {}) | length == 0' "$DEVKIT_HOME/state.json"
+dk uninstall plugins mask --opencode --yes >"$T/out.txt" 2>&1
+check "uninstalling a plugin the agent does not have is harmless" test -f "$DEVKIT_HOME/state.json"
+
 case_start "doctor --fix runs the install it suggests and checks again"
 OCD="$XDG_CONFIG_HOME/opencode"
 dk install basic-memory plugins --opencode --global >/dev/null 2>&1

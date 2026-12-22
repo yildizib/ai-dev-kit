@@ -9,6 +9,8 @@
 #   pack_env <datadir>   KEY=VALUE lines for the MCP entry
 #   pack_has_mcp, pack_mcp_args <agent>   an MCP entry written by devkit
 #   pack_configure_agent / pack_unconfigure_agent <agent> <scope> <project>   custom setup (return 2: not handled)
+#   (unconfigure may return 3: nothing to remove for this agent)
+#   pack_partial <agent>   true when an uninstall removed only part of the agent setup, so the state entry stays
 #   pack_project_paths   paths to keep out of git, one per line
 #   pack_project_init <project>
 #   pack_doctor_extra    deep checks
@@ -37,6 +39,7 @@ pack_defaults() {
   pack_mcp_args() { :; }
   pack_configure_agent() { return 2; }
   pack_unconfigure_agent() { return 2; }
+  pack_partial() { return 1; }
   pack_project_paths() { :; }
   pack_project_init() { :; }
   pack_doctor_extra() { :; }

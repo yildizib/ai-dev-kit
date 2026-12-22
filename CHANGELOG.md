@@ -4,6 +4,7 @@
 
 ### devkit
 - Tested tool versions: `devkit/versions.json` pins `basic-memory`, `serena`, `context-mode`, `bd`, `beads-mcp` and `rtk`. New installs use them; `--latest` installs the newest; `--update` moves an installed tool to the tested version. `doctor` warns when a tool differs from the tested version.
+- Plugins one at a time: `install`, `uninstall`, `doctor` and `list` accept plugin names, `install plugins --skip a,b` leaves some out, and the new `devkit enable|disable plugins <name>... | all` turns a plugin off and on without uninstalling it. Disabled and skipped plugins are remembered, so a later install or `doctor --fix` does not bring them back. `devkit list plugins` shows every plugin per agent.
 
 ## 0.1.0 (2026-12-22)
 

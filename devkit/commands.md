@@ -5,8 +5,10 @@
 ```
 devkit install   <pack>... | all  [flags]
 devkit uninstall <pack>... | all  [flags]
+devkit enable    plugins <plugin>... | all  [agent flags]
+devkit disable   plugins <plugin>... | all  [agent flags]
 devkit doctor    [<pack>...]      [flags]
-devkit list      [--json]
+devkit list      [plugins] [--json]
 devkit help | --version
 ```
 
@@ -33,6 +35,25 @@ Tools are installed the way each expects: Homebrew, `uv` or `npm` (on Linux with
 - If OpenCode already lists the same plugin from an older folder (for example a standalone checkout), devkit leaves it alone and warns, because it would load twice. `--migrate` replaces that entry with the devkit copy (backed up first; the old folder itself is untouched).
 - Plugins are per user: `--project` is refused. There are no Codex plugins yet.
 - `devkit uninstall plugins` removes only the entries under `~/.devkit/plugins` and the copies.
+
+### One plugin at a time
+
+Every command that takes `plugins` also takes plugin names (`plugin` works as a synonym, and a name alone is enough). Run `devkit list plugins` to see them all and their state per agent.
+
+```
+devkit install   plugins token-saver --claude         # only this plugin
+devkit install   plugins --claude --skip token-saver  # all but this one (also: --skip a,b)
+devkit disable   plugins token-saver --claude         # stays installed, stops loading
+devkit enable    plugins token-saver --claude
+devkit disable   plugins all                          # every plugin, every agent that has it
+devkit uninstall plugins ssh-sidebar --opencode       # removes this plugin and its copy only
+devkit list      plugins [--opencode] [--claude] [--json]
+```
+
+- A name applies to every agent that has the plugin; agent flags narrow it. Naming an agent that does not have the plugin prints a warning and moves on.
+- **Disable** keeps the copy and takes the plugin out of the agent: OpenCode loses its `plugins` entry, Claude Code runs `claude plugin disable` (user scope). **Enable** puts it back, and installs it first if it was skipped.
+- `devkit` remembers disabled and skipped plugins in `~/.devkit/state.json`. A later `devkit install plugins` still refreshes the files of a disabled plugin but keeps it off, and leaves a skipped plugin out until you name it. `doctor` reports both as fine, and `doctor --fix` does not undo them.
+- `enable` and `disable` need plugin names or `all`; `--skip` is for `install` only.
 
 ## install
 
