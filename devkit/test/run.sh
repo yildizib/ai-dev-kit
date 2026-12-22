@@ -396,6 +396,21 @@ check "--latest installs without a version" grep -qE 'uv tool install basic-memo
 check "--latest keeps serena on its newest release" grep -q 'serena-agent@latest' "$T/out.txt"
 for tool in basic-memory serena context-mode; do make_stub "$tool"; done
 
+case_start "install choices that CI found on a real Mac: a fixed Python for uv tools, bd's install script, a tool that does not start"
+rm "$STUBS/basic-memory" "$STUBS/beads-mcp" "$STUBS/bd" "$STUBS/brew"
+dk install basic-memory beads --dry-run >"$T/out.txt" 2>&1
+check "basic-memory is installed with the fixed Python (uv would take 3.15, which onnxruntime has no wheels for)" grep -q 'uv tool install basic-memory==9.9.9 -p 3.13' "$T/out.txt"
+check "beads-mcp too" grep -q 'uv tool install beads-mcp==9.9.9 -p 3.13' "$T/out.txt"
+check "bd's npm install allows its own install script (newer npm blocks it, and no binary is downloaded)" grep -q 'npm install -g --allow-scripts=@beads/bd @beads/bd@9.9.9' "$T/out.txt"
+# a brew that "installs" a bd which cannot start
+printf '#!/bin/sh\nprintf "#!/bin/sh\\nexit 1\\n" >"%s/bd"\nchmod +x "%s/bd"\n' "$STUBS" "$STUBS" >"$STUBS/brew"
+chmod +x "$STUBS/brew"
+dk install beads >"$T/out.txt" 2>&1
+check "an installed tool that cannot start is reported" grep -q 'bd was installed but does not start' "$T/out.txt"
+for tool in basic-memory beads-mcp bd brew; do make_stub "$tool"; done
+dk install beads >"$T/out.txt" 2>&1
+check_not "a tool that starts is not reported" grep -q 'does not start' "$T/out.txt"
+
 case_start "doctor warns about an untested version, --update reinstalls it"
 printf '{"basic-memory":"1.2.3"}\n' >"$T/versions.json"
 export DEVKIT_VERSIONS="$T/versions.json"

@@ -87,6 +87,11 @@ version_of() {
   printf '%s' "$out"
 }
 
+# The Python that every `uv tool install` uses. Without it uv takes the newest Python it finds (3.15 on a
+# current Mac), and dependencies such as onnxruntime (via basic-memory) have no wheels for it yet.
+# shellcheck disable=SC2034 # read by the packs that install with uv
+TOOL_PYTHON=3.13
+
 # ---- tested tool versions ------------------------------------------------
 # versions.json lists the version of every tool that devkit's tests ran against.
 # DEVKIT_VERSIONS points at another file (the unit tests use it).

@@ -9,11 +9,12 @@ pack_install_tool() {
     if have brew; then
       run brew install beads
     elif have npm; then
-      run npm install -g "@beads/bd$(pin_suffix bd @)"
+      # Newer npm does not run a package's install script unless told to, and @beads/bd downloads its binary there.
+      run npm install -g --allow-scripts=@beads/bd "@beads/bd$(pin_suffix bd @)"
     else die "install beads with Homebrew (brew install beads) or npm (npm install -g @beads/bd)"; fi
   fi
   have uv || die "uv is required to install beads-mcp: https://docs.astral.sh/uv/"
-  if should_install beads-mcp; then run uv tool install "beads-mcp$(pin_suffix beads-mcp ==)"; fi
+  if should_install beads-mcp; then run uv tool install "beads-mcp$(pin_suffix beads-mcp ==)" -p "$TOOL_PYTHON"; fi
 }
 pack_uninstall_tool() {
   if have brew && brew list --formula beads >/dev/null 2>&1; then

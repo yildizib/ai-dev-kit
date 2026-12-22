@@ -72,9 +72,11 @@ install_tool() {
   local tool bin path
   bin="$(pack_main_tool)"
   [ -n "$bin" ] || return 0 # a pack without a tool (plugins)
+  local installed_now=0
   if should_install "$bin"; then
     info "$PACK  installing $bin $(pinned_version "$bin")"
     pack_install_tool
+    installed_now=1
   else
     ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
   fi
@@ -83,7 +85,15 @@ install_tool() {
   while IFS= read -r tool; do
     [ -n "$tool" ] || continue
     path="$(locate "$tool")"
-    if [ -n "$path" ]; then cfg_set_tool "$tool" "$path"; elif ! is_dry; then warn "$PACK  $tool not found on PATH after install"; fi
+    if [ -n "$path" ]; then
+      cfg_set_tool "$tool" "$path"
+      # A package manager can report success and still leave a tool that cannot start (a blocked install script, a missing wheel).
+      if [ "$installed_now" = "1" ] && ! is_dry && ! probe "$path" --version >/dev/null 2>&1 && ! probe "$path" --help >/dev/null 2>&1; then
+        warn "$PACK  $tool was installed but does not start ($path); run it by hand to see why"
+      fi
+    elif ! is_dry; then
+      warn "$PACK  $tool not found on PATH after install"
+    fi
   done <<<"$tools"
 }
 

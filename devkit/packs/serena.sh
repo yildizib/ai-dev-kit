@@ -8,7 +8,7 @@ pack_install_tool() {
   local spec
   spec="serena-agent$(pin_suffix serena ==)"
   [ "$spec" != "serena-agent" ] || spec="serena-agent@latest"
-  run uv tool install -p 3.13 "$spec" --prerelease=allow
+  run uv tool install -p "$TOOL_PYTHON" "$spec" --prerelease=allow
 }
 pack_uninstall_tool() { run uv tool uninstall serena-agent; }
 pack_data_name() { echo serena; }

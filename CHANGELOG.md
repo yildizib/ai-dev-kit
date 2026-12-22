@@ -8,6 +8,7 @@
 ### devkit
 - Tested tool versions: `devkit/versions.json` pins `basic-memory`, `serena`, `context-mode`, `bd`, `beads-mcp` and `rtk`. New installs use them; `--latest` installs the newest; `--update` moves an installed tool to the tested version. `doctor` warns when a tool differs from the tested version.
 - Plugins one at a time: `install`, `uninstall`, `doctor` and `list` accept plugin names, `install plugins --skip a,b` leaves some out, and the new `devkit enable|disable plugins <name>... | all` turns a plugin off and on without uninstalling it. Disabled and skipped plugins are remembered, so a later install or `doctor --fix` does not bring them back. `devkit list plugins` shows every plugin per agent.
+- Fixes found by the first CI run on macOS: `uv` tools (`basic-memory`, `beads-mcp`, `serena`) now all install with Python 3.13, because uv took the newest Python (3.15) and `onnxruntime` has no wheels for it yet; `bd` is installed through npm with `--allow-scripts=@beads/bd`, because newer npm skips the install script that downloads the binary; and after installing a tool devkit checks that it starts, instead of reporting success for a tool that cannot run.
 - `ctx` checks the Node version first: `context-mode` needs Node 24.15 or newer, so with an older Node devkit still installs the package, skips the agent setup with one clear message instead of a failed setup, and `doctor` reports the Node version.
 
 ## 0.1.0 (2026-12-22)
