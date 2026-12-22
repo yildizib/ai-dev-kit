@@ -25,6 +25,8 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/packs.sh"
 # shellcheck source=lib/commands.sh
 . "$DEVKIT_ROOT/lib/commands.sh"
+# shellcheck source=lib/paths.sh
+. "$DEVKIT_ROOT/lib/paths.sh"
 
 usage() {
   cat <<EOF
@@ -35,7 +37,7 @@ Usage:
   devkit uninstall <pack>... | all  [flags]
   devkit enable    plugins <plugin>... | all  [agent flags]
   devkit disable   plugins <plugin>... | all  [agent flags]
-  devkit doctor    [<pack>...]      [flags]
+  devkit doctor    [<pack>...]      [flags]   (no pack: also checks the agent configs for missing paths)
   devkit list      [plugins] [--json]
 
 Packs: $PACKS
@@ -96,6 +98,7 @@ main() {
   LATEST=0
   UPDATE=0
   LANG_OPT=""
+  CHECK_PATHS=0   # doctor: also look for config entries that point at missing paths
   PLUGIN_NAMES="" # plugin names given on the command line
   PLUGIN_SKIP=""  # --skip
   local requested="" all=0 arg others="" skip=""
@@ -187,6 +190,8 @@ main() {
       SELECTED="plugins"
       ;;
   esac
+  # a full doctor (no pack named, or "all") also checks the agents' files for missing paths
+  if [ "$command" = "doctor" ] && { [ -z "$requested" ] || [ "$all" = "1" ]; }; then CHECK_PATHS=1; fi
   if [ -n "$PLUGIN_SKIP" ]; then
     case " $SELECTED " in *" plugins "*) ;; *) die "--skip needs the plugins pack (devkit install plugins --skip a,b)" ;; esac
   fi

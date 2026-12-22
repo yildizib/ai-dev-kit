@@ -108,6 +108,20 @@ Reports `OK`, `WARN` or `FAIL` per pack: tool present, installed version against
 
 `--fix` runs the `devkit install ...` commands that doctor suggests (each once, with `--yes`), then checks again. Other suggestions, such as `git rm --cached`, are listed for you to run yourself.
 
+### Missing paths
+
+A `doctor` with no pack name (or `all`) also reads the agents' own files and reports every entry that points at a path that no longer exists, under the pack name `paths`. It looks at all entries, not only the ones devkit wrote, because a leftover from a deleted checkout is what stops a new install from working:
+
+| Agent | What is checked |
+|---|---|
+| OpenCode | `file://` plugin entries and MCP server commands in `opencode.json` and `cli.json` (`--project`: the project's `opencode.json`) |
+| Claude Code | MCP server commands in `~/.claude.json` (`--project`: `.mcp.json`), the script in `statusLine.command` and the folder of every local marketplace, in `settings.json` and `plugins/known_marketplaces.json` |
+| Codex | `command` of each `[mcp_servers.*]` in `config.toml` |
+
+Only absolute paths count (`/...`, `~/...`, `file://...`). A bare command such as `npx`, anything with `$VARS` or wildcards, and GitHub marketplaces are left alone. Each row names the file's entry and the fix: a `devkit install ... [--migrate]` command when devkit knows the entry (a plugin from an old folder, a tool it configured; `--fix` runs it), otherwise what to edit by hand. `--opencode`, `--claude` and `--codex` limit the check to those agents.
+
+`devkit install plugins <name> --claude --migrate` also replaces a Claude Code marketplace with the same name that comes from somewhere else (an old folder, GitHub) by the devkit copy. Without `--migrate` devkit only warns.
+
 ## list
 
 `devkit list` shows each pack with its state (`ok`, `missing`), scope, number of agent entries and description. `--json` for scripts.

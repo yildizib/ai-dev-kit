@@ -372,6 +372,63 @@ export STUB_NODE_VERSION=24.100.0
 check "24.100.0 is new enough" bash -c "'$DEVKIT' doctor ctx 2>&1 | grep -q 'node 24.100.0 (context-mode needs'"
 unset STUB_NODE_VERSION
 
+case_start "doctor finds config entries that point at missing paths, and says how to fix them"
+OCD="$XDG_CONFIG_HOME/opencode"
+mkdir -p "$OCD" "$HOME/.claude" "$HOME/.codex" "$T/there"
+touch "$T/there/tool"
+chmod +x "$T/there/tool"
+cat >"$OCD/opencode.json" <<EOF
+{"plugins":["file:///gone/place/opencode-ssh-manager","file://$T/there"],
+ "mcp":{"old-server":{"type":"local","command":["/gone/bin/old"]},
+        "fine":{"type":"local","command":["npx","-y","something"]},
+        "kept":{"type":"local","command":["$T/there/tool"]}}}
+EOF
+printf '{"plugins":["file:///gone/place/agents-sidebar"]}\n' >"$OCD/cli.json"
+printf '{"mcpServers":{"mine":{"type":"stdio","command":"/gone/bin/mine","args":[]}}}\n' >"$HOME/.claude.json"
+cat >"$HOME/.claude/settings.json" <<EOF
+{"statusLine":{"type":"command","command":"node /gone/statusline.js --home \$HOME/x $T/there/tool"},
+ "extraKnownMarketplaces":{"mask-marketplace":{"source":{"source":"directory","path":"/gone/mask"}},
+                           "other":{"source":{"source":"github","repo":"someone/else"}}}}
+EOF
+printf '[mcp_servers.old]\ncommand = "/gone/codex-tool"\nargs = []\n\n[mcp_servers.fine]\ncommand = "npx"\nargs = ["x"]\n' >"$HOME/.codex/config.toml"
+code=0
+dk doctor >"$T/out.txt" 2>&1 || code=$?
+check "a full doctor exits 1 (warnings)" test "$code" = "1"
+check "a missing OpenCode plugin is named, with the migrate fix" grep -q 'opencode: plugin entry opencode-ssh-manager points at /gone/place/opencode-ssh-manager, which does not exist.*devkit install plugins ssh-manager --opencode --migrate' "$T/out.txt"
+check "also in cli.json" grep -q 'plugin entry agents-sidebar points at /gone/place/agents-sidebar' "$T/out.txt"
+check "a missing MCP command that devkit did not write gets a manual hint" grep -q 'MCP server old-server starts /gone/bin/old.*fix or remove the server old-server' "$T/out.txt"
+check "the Claude MCP server" grep -q 'claude: MCP server mine starts /gone/bin/mine' "$T/out.txt"
+check "the Claude statusLine script" grep -q 'the statusLine command uses /gone/statusline.js.*edit statusLine' "$T/out.txt"
+check "the Claude marketplace folder, with the migrate fix" grep -q 'marketplace mask-marketplace is at /gone/mask.*devkit install plugins mask --claude --migrate' "$T/out.txt"
+check "the Codex server" grep -q 'codex: MCP server old starts /gone/codex-tool' "$T/out.txt"
+check_not "bare commands (npx) are not checked" grep -q 'npx' "$T/out.txt"
+check_not "paths with \$VARS are not checked" grep -q 'HOME/x' "$T/out.txt"
+check_not "paths that exist are not reported" grep -q "$T/there" "$T/out.txt"
+check_not "a github marketplace is not a path" grep -q 'someone/else' "$T/out.txt"
+dk doctor --json >"$T/out.json" 2>&1 || true
+check "--json carries the rows under the paths pack" jq -e '[.[] | select(.pack == "paths" and .level == "WARN")] | length == 7' "$T/out.json"
+dk doctor --opencode >"$T/out.txt" 2>&1 || true
+check "an agent flag limits the check to that agent" bash -c "grep -q 'opencode: ' '$T/out.txt' && ! grep -q 'claude: \|codex: ' '$T/out.txt'"
+dk doctor basic-memory >"$T/out.txt" 2>&1 || true
+check_not "naming a pack does not scan the agent files" grep -q 'paths' "$T/out.txt"
+dk install basic-memory --opencode --global >/dev/null 2>&1
+jq '.mcp["basic-memory"].command[0] = "/gone/bin/basic-memory"' "$OCD/opencode.json" >"$T/oc.json" && mv "$T/oc.json" "$OCD/opencode.json"
+dk doctor >"$T/out.txt" 2>&1 || true
+check "an entry that devkit wrote is repaired with an install" grep -q 'MCP server basic-memory starts /gone/bin/basic-memory.*devkit install basic-memory --opencode --global' "$T/out.txt"
+dk doctor --opencode --fix >"$T/out.txt" 2>&1 || true
+check "--fix runs the migrate for the plugin" grep -q 'fix: devkit install plugins ssh-manager --opencode --migrate' "$T/out.txt"
+check "the old plugin entry is gone" jq -e '[.plugins[] | select(contains("/gone/place"))] | length == 0' "$OCD/opencode.json"
+check "the manual fixes are listed, not run" grep -q 'fix or remove the server old-server' "$T/out.txt"
+check "the entry of the user that exists is untouched" jq -e '.mcp.kept.command[0] | endswith("/there/tool")' "$OCD/opencode.json"
+
+case_start "doctor says so when there is nothing to check"
+dk doctor --opencode >"$T/out.txt" 2>&1 || true
+check "an empty setup is fine" grep -q 'paths  no absolute paths in the agent configs to check' "$T/out.txt"
+mkdir -p "$XDG_CONFIG_HOME/opencode"
+printf '{"mcp":{"ok":{"type":"local","command":["%s"]}}}\n' "$STUBS/rtk" >"$XDG_CONFIG_HOME/opencode/opencode.json"
+dk doctor --opencode >"$T/out.txt" 2>&1 || true
+check "a path that exists is counted" grep -q 'all 1 paths in the agent configs exist' "$T/out.txt"
+
 case_start "doctor --fix runs the install it suggests and checks again"
 OCD="$XDG_CONFIG_HOME/opencode"
 dk install basic-memory plugins --opencode --global >/dev/null 2>&1

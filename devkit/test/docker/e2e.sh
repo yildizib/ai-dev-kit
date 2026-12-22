@@ -172,6 +172,23 @@ claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$HOME/plugin-list.txt"
 check "the Claude CLI shows token-saver as enabled" bash -c "grep -A4 token-saver '$HOME/plugin-list.txt' | grep -qi enabled"
 check "doctor is clean after enable" dk doctor plugins --opencode --claude
 
+step "6d. a stale Claude marketplace: doctor finds it, --migrate replaces it"
+cp -R "$HOME/.devkit/plugins/claude/mask" "$HOME/old-mask"
+dk uninstall plugins mask --claude --yes
+claude plugin marketplace add "$HOME/old-mask" >/dev/null 2>&1
+claude plugin install mask@mask-marketplace >/dev/null 2>&1
+rm -rf "$HOME/old-mask"
+dk doctor --claude 2>&1 | tee "$HOME/doctor-paths.txt"
+check "doctor names the marketplace that points at the deleted folder" grep -q "marketplace mask-marketplace is at $HOME/old-mask, which does not exist" "$HOME/doctor-paths.txt"
+check "and suggests --migrate" grep -q 'devkit install plugins mask --claude --migrate' "$HOME/doctor-paths.txt"
+dk install plugins mask --claude --yes 2>&1 | tee "$HOME/install-stale.txt"
+check "a plain install warns instead of silently using the old marketplace" grep -q 'not the devkit copy' "$HOME/install-stale.txt"
+dk install plugins mask --claude --migrate --yes
+claude plugin marketplace list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' >"$HOME/marketplaces.txt"
+check "the marketplace now comes from the devkit copy" grep -q ".devkit/plugins/claude/mask" "$HOME/marketplaces.txt"
+check "doctor finds no missing paths any more" bash -c "'$DK' doctor --claude 2>&1 | grep -q 'paths  all [0-9]* paths'"
+check "the plugin is installed again" bash -c "claude plugin list 2>&1 | grep -q 'mask@mask-marketplace'"
+
 step "7. uninstall"
 dk uninstall beads serena rtk --project "$HOME/proj" --opencode --keep-tool --yes
 check "project entry removed" jq -e '(.mcp // {}) | has("beads") | not' "$HOME/proj/opencode.json"

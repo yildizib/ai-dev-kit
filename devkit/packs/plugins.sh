@@ -170,6 +170,14 @@ oc_remove_entry() {
 # ---- Claude Code --------------------------------------------------------------
 claude_marketplace() { jq -r .name "$(plugins_src)/claude/$1/.claude-plugin/marketplace.json"; }
 
+# claude_marketplace_source name: where Claude Code got the marketplace from ("directory:<path>", "github:<repo>"), or empty.
+claude_marketplace_source() {
+  local file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/known_marketplaces.json"
+  [ -f "$file" ] || return 0
+  jq -r --arg m "$1" '.[$m].source // empty | if .source == "directory" then "directory:" + (.path // "")
+    elif .source == "github" then "github:" + (.repo // "") else (.source // "") + ":" end' "$file" 2>/dev/null || true
+}
+
 # claude_is_disabled name@marketplace: the Claude CLI lists the plugin as disabled.
 claude_is_disabled() {
   claude plugin list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -A4 -F "$1" | grep -qi 'disabled'
@@ -186,7 +194,24 @@ claude_add_plugin() {
   }
   mk="$(claude_marketplace "$name")"
   run copy_plugin "$src" "$dst"
-  if ! claude plugin marketplace list 2>/dev/null | grep -q "$mk"; then
+  local listed=0 source real
+  claude plugin marketplace list 2>/dev/null | grep -q "$mk" && listed=1
+  if [ "$listed" = "1" ]; then
+    # A marketplace with this name that comes from somewhere else (an old checkout, GitHub, a deleted folder)
+    # keeps feeding Claude Code the old plugin; --migrate swaps it for the devkit copy.
+    source="$(claude_marketplace_source "$mk")"
+    real="$(cd "$dst" 2>/dev/null && pwd -P || printf '%s' "$dst")"
+    if [ -n "$source" ] && [ "$source" != "directory:$dst" ] && [ "$source" != "directory:$real" ]; then
+      if [ "$MIGRATE" = "1" ]; then
+        info "$PACK  claude: replacing the marketplace $mk (it came from ${source#directory:})"
+        run claude plugin marketplace remove "$mk" >/dev/null 2>&1 || warn "$PACK  claude: could not remove the old marketplace $mk"
+        listed=0
+      else
+        warn "$PACK  claude: the marketplace $mk comes from ${source#directory:}, not the devkit copy. To switch: devkit install plugins $name --claude --migrate"
+      fi
+    fi
+  fi
+  if [ "$listed" = "0" ]; then
     run claude plugin marketplace add "$dst" || {
       warn "$PACK  claude: could not add the marketplace for $name"
       return 0

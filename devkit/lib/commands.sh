@@ -358,6 +358,7 @@ doctor_all() {
     pack_load "$p"
     doctor_pack
   done
+  if [ "$CHECK_PATHS" = "1" ]; then doctor_paths; fi
 }
 
 # doctor_fix: runs the "devkit install ..." hints doctor printed, once each. Other hints stay manual.
