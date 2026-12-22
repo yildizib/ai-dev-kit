@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the jq filters use $variables on purpose
 # devkit's own files under $DEVKIT_HOME (default ~/.devkit):
 #   config.json  language, recorded tool paths and data directories (read by the plugins)
 #   state.json   what devkit wrote into agent configs, so uninstall removes only that
@@ -33,9 +34,15 @@ json_update() {
   mkdir -p "$(dirname "$file")"
   tmp="$(mktemp "${file}.XXXXXX")"
   if [ -f "$file" ]; then
-    jq "$@" "$filter" "$file" >"$tmp" || { rm -f "$tmp"; die "cannot edit $file (is it valid JSON?)"; }
+    jq "$@" "$filter" "$file" >"$tmp" || {
+      rm -f "$tmp"
+      die "cannot edit $file (is it valid JSON?)"
+    }
   else
-    jq -n "$@" "$filter" >"$tmp" || { rm -f "$tmp"; die "cannot create $file"; }
+    jq -n "$@" "$filter" >"$tmp" || {
+      rm -f "$tmp"
+      die "cannot create $file"
+    }
   fi
   if [ -f "$file" ] && cmp -s "$file" "$tmp"; then
     rm -f "$tmp" # nothing changed: keep the file (and its mtime) as it is

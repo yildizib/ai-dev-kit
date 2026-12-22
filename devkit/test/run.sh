@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # single quotes are intended: the command runs in a child shell or is a jq filter
 # devkit tests. Everything runs in a temporary HOME with fake tools on PATH:
 # nothing is installed and your real agent configuration is never touched.
 set -euo pipefail
@@ -13,15 +14,18 @@ trap 'rm -rf "$SANDBOX"' EXIT
 # ---- fake tools ---------------------------------------------------------------
 STUBS="$SANDBOX/stubs"
 mkdir -p "$STUBS"
-for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm; do
+make_stub() {
+  local tool="$1"
   cat >"$STUBS/$tool" <<EOF
 #!/bin/sh
-echo "$tool \$* (stub)" >>"\${STUB_LOG:-/dev/null}"
+echo "$tool \$* (cwd=\$PWD, serena_home=\${SERENA_HOME:-})" >>"\${STUB_LOG:-/dev/null}"
+case "\$1" in setup) cat >/dev/null ;; esac
 case "\$1" in --version) echo "$tool 9.9.9" ;; esac
 exit 0
 EOF
   chmod +x "$STUBS/$tool"
-done
+}
+for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm; do make_stub "$tool"; done
 
 # ---- helpers ------------------------------------------------------------------
 new_env() {
@@ -37,7 +41,10 @@ dk() { "$DEVKIT" "$@"; }
 snapshot() { (cd "$HOME" && find . -type f -not -path './.devkit/backups/*' -exec shasum {} + 2>/dev/null | sort | shasum); }
 
 pass() { printf '  pass  %s\n' "$1"; }
-fail() { printf '  FAIL  %s\n' "$1"; FAILS=$((FAILS + 1)); }
+fail() {
+  printf '  FAIL  %s\n' "$1"
+  FAILS=$((FAILS + 1))
+}
 check() { # check "description" command...
   local what="$1"
   shift
@@ -48,7 +55,11 @@ check_not() {
   shift
   if "$@" >/dev/null 2>&1; then fail "$what"; else pass "$what"; fi
 }
-case_start() { CASES=$((CASES + 1)); printf '\n%s\n' "$1"; new_env; }
+case_start() {
+  CASES=$((CASES + 1))
+  printf '\n%s\n' "$1"
+  new_env
+}
 
 # ---- cases --------------------------------------------------------------------
 case_start "dry run changes nothing"
@@ -68,7 +79,7 @@ check "data env points into the devkit home" jq -e --arg d "$DEVKIT_HOME/basic-m
 check "data folder exists" test -d "$DEVKIT_HOME/basic-memory"
 check "tool path recorded" jq -e '.tools["basic-memory"] | endswith("basic-memory")' "$DEVKIT_HOME/config.json"
 check "state lists six entries" jq -e '.managed | length == 6' "$DEVKIT_HOME/state.json"
-check "home is private" test "$(stat -f '%Lp' "$DEVKIT_HOME" 2>/dev/null || stat -c '%a' "$DEVKIT_HOME")" = "700"
+check "home is private" test "$(stat -c '%a' "$DEVKIT_HOME" 2>/dev/null || stat -f '%Lp' "$DEVKIT_HOME")" = "700"
 
 case_start "a second install changes nothing"
 dk install basic-memory --opencode --claude --codex --global >/dev/null 2>&1
@@ -136,18 +147,22 @@ check "no .gitignore was created" test ! -e "$T/plain/.gitignore"
 
 case_start "doctor reports problems with a fix and the right exit code"
 dk install basic-memory --opencode --global >/dev/null 2>&1
-code=0; dk doctor basic-memory --opencode >"$T/out.txt" 2>&1 || code=$?
+code=0
+dk doctor basic-memory --opencode >"$T/out.txt" 2>&1 || code=$?
 check "all good exits 0" test "$code" = "0"
 rm "$XDG_CONFIG_HOME/opencode/opencode.json"
-code=0; dk doctor basic-memory --opencode >"$T/out.txt" 2>&1 || code=$?
+code=0
+dk doctor basic-memory --opencode >"$T/out.txt" 2>&1 || code=$?
 check "a missing entry exits 1" test "$code" = "1"
 check "the hint names the fix" grep -q 'devkit install basic-memory --opencode' "$T/out.txt"
-code=0; dk doctor basic-memory --claude >"$T/out.txt" 2>&1 || code=$?
+code=0
+dk doctor basic-memory --claude >"$T/out.txt" 2>&1 || code=$?
 check "an agent that was not configured exits 1" test "$code" = "1"
 rm "$STUBS/serena"
-code=0; dk doctor serena >"$T/out.txt" 2>&1 || code=$?
+code=0
+dk doctor serena >"$T/out.txt" 2>&1 || code=$?
 check "a missing tool exits 2" test "$code" = "2"
-printf '#!/bin/sh\nexit 0\n' >"$STUBS/serena" && chmod +x "$STUBS/serena"
+make_stub serena
 check "doctor --json is valid JSON" bash -c "'$DEVKIT' doctor basic-memory --json 2>/dev/null | jq -e 'type == \"array\"'"
 
 case_start "list and argument errors"
@@ -169,6 +184,18 @@ dk uninstall ctx --claude --keep-tool >/dev/null 2>&1
 check "uninstall runs the tool's own removal" grep -q 'context-mode setup --remove' "$STUB_LOG"
 check "state is empty again" jq -e '.managed | length == 0' "$DEVKIT_HOME/state.json"
 check_not "an unsupported language is refused" dk install rtk --lang de
+dk install ctx --opencode --claude --codex --global >/dev/null 2>&1
+dk uninstall ctx --keep-tool >/dev/null 2>&1
+check "uninstall handles every agent even when the tool reads stdin" jq -e '.managed | length == 0' "$DEVKIT_HOME/state.json"
+check "setup --remove ran once per agent" test "$(grep -c 'context-mode setup --remove' "$STUB_LOG")" = "4"
+
+case_start "bd init runs inside the project, and probes use the data folder"
+git -C "$T/proj" init -q
+dk install beads --project "$T/proj" >/dev/null 2>&1
+check "bd init ran with the project as its working directory" grep -q "bd init .*(cwd=$(cd "$T/proj" && pwd -P)" "$STUB_LOG"
+dk install serena --opencode --global >/dev/null 2>&1
+dk install serena --opencode --global >/dev/null 2>&1
+check "version probes run with SERENA_HOME set" grep -q "serena --version (cwd=.*serena_home=$DEVKIT_HOME/serena" "$STUB_LOG"
 
 case_start "serena needs a scope; rtk has no agent config"
 dk install serena --opencode >"$T/out.txt" 2>&1

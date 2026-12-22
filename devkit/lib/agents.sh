@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the jq filters use $variables on purpose
 # Writes MCP server entries into the agents' own config files.
 #   opencode  opencode.json            .mcp[name]         {type:"local", command:[...], environment}
 #   claude    ~/.claude.json | .mcp.json  .mcpServers[name]  {type:"stdio", command, args, env}
 #   codex     config.toml              [mcp_servers.name]  inside a "# >>> devkit:name >>>" block
 # A spec is JSON: {"command": "...", "args": [...], "env": {...}}.
-
 
 agent_valid() {
   case "$1" in opencode | claude | codex) return 0 ;; *) return 1 ;; esac
@@ -62,7 +62,7 @@ agent_set_mcp() {
   case "$agent" in
     opencode)
       json_update "$file" '(.["$schema"] //= "https://opencode.ai/config.json")
-        | .mcp[$n] = ({type:"local", command:([$s.command] + $s.args), enabled:true}
+        | .mcp[$n] = ({type:"local", command:([$s.command] + $s.args), enabled:true, timeout:60000}
           + (if (($s.env // {})|length) > 0 then {environment:$s.env} else {} end))' \
         --arg n "$name" --argjson s "$spec"
       ;;
@@ -79,7 +79,10 @@ agent_set_mcp() {
       mkdir -p "$(dirname "$file")"
       local tmp
       tmp="$(mktemp "${file}.XXXXXX")"
-      { [ -f "$file" ] && toml_strip "$file" "$name"; toml_block "$name" "$spec"; } >"$tmp"
+      {
+        [ -f "$file" ] && toml_strip "$file" "$name"
+        toml_block "$name" "$spec"
+      } >"$tmp"
       if [ -f "$file" ] && cmp -s "$file" "$tmp"; then
         rm -f "$tmp"
         return 0

@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # single quotes are intended: the command runs in a child shell or is a jq filter
+# Real installs on a clean Linux box (run it through docker.sh). It downloads and installs the actual tools,
+# configures OpenCode, Claude Code and Codex, and checks every command: list, install, doctor, uninstall.
+set -uo pipefail
+
+SRC="${SRC:-/src}"
+DK="${DEVKIT:-$SRC/devkit/devkit}"
+FAILS=0
+step() { printf '\n=== %s\n' "$*"; }
+ok() { printf '  pass  %s\n' "$1"; }
+bad() {
+  printf '  FAIL  %s\n' "$1"
+  FAILS=$((FAILS + 1))
+}
+check() {
+  local what="$1"
+  shift
+  if "$@" >/dev/null 2>&1; then ok "$what"; else bad "$what"; fi
+}
+dk() { "$DK" "$@"; }
+
+OC="$HOME/.config/opencode/opencode.json"
+export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
+
+step "0. a clean box: nothing installed yet"
+dk list
+check "no devkit home yet" test ! -e "$HOME/.devkit"
+check "no bd" test -z "$(command -v bd || true)"
+
+step "1. install every pack for every agent (real downloads)"
+dk install all --opencode --claude --codex --global --yes
+echo "exit=$?"
+echo "--- tools on this box:"
+for t in basic-memory serena bd beads-mcp context-mode rtk; do printf '  %-14s %s\n' "$t" "$(command -v "$t" || echo MISSING)"; done
+check "basic-memory installed" command -v basic-memory
+check "serena installed" command -v serena
+check "bd installed" command -v bd
+check "beads-mcp installed" command -v beads-mcp
+check "context-mode installed" command -v context-mode
+check "rtk installed" command -v rtk
+
+step "2. what devkit wrote"
+check "opencode: basic-memory entry with data env" jq -e --arg d "$HOME/.devkit/basic-memory" '.mcp["basic-memory"].environment.BASIC_MEMORY_CONFIG_DIR == $d' "$OC"
+check "opencode: serena entry with SERENA_HOME" jq -e --arg d "$HOME/.devkit/serena" '.mcp.serena.environment.SERENA_HOME == $d' "$OC"
+check "opencode: beads entry" jq -e '.mcp.beads.command[0] | endswith("beads-mcp")' "$OC"
+check "claude: three servers" jq -e '.mcpServers | keys | length == 3' "$HOME/.claude.json"
+check "codex: three blocks" test "$(grep -c '^# >>> devkit:' "$HOME/.codex/config.toml")" = "3"
+check "config.json records tools" jq -e '.tools | has("bd") and has("rtk") and has("basic-memory")' "$HOME/.devkit/config.json"
+check "data folders exist" test -d "$HOME/.devkit/basic-memory" -a -d "$HOME/.devkit/serena"
+echo "--- opencode.json:"
+jq -c '.mcp | keys' "$OC"
+
+step "3. OpenCode v2 reads the entries"
+oc_version="$(opencode --version 2>&1 | head -1)"
+echo "$oc_version"
+check "this is OpenCode v2" bash -c "echo '$oc_version' | grep -q '^opencode v2\\.'"
+# v2 normalizes the config into mcp.servers; "opencode mcp list" does not show config-file servers here.
+oc_servers() { opencode debug config 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | jq -r '[.[].info.mcp.servers // {} | keys[]] | unique | .[]'; }
+oc_servers | tee "$HOME/oc-global.txt"
+for s in basic-memory serena beads; do check "opencode: $s is in the effective config" grep -qx "$s" "$HOME/oc-global.txt"; done
+
+step "3b. Claude Code reads the entries"
+echo "claude $(claude --version 2>&1 | head -1)"
+claude mcp list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | head -12 | tee "$HOME/claude-mcp.txt"
+for s in basic-memory serena beads; do check "claude: $s listed" grep -q "$s" "$HOME/claude-mcp.txt"; done
+
+step "3c. Codex reads the entries"
+if npm install -g @openai/codex >/dev/null 2>&1 && command -v codex >/dev/null 2>&1; then
+  codex mcp list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | head -12 | tee "$HOME/codex-mcp.txt"
+  for s in basic-memory serena beads; do check "codex: $s listed" grep -q "$s" "$HOME/codex-mcp.txt"; done
+else
+  echo "  skip  the codex CLI could not be installed here"
+fi
+
+step "4. a project with git: devkit keeps AI state out of git"
+mkdir -p "$HOME/proj" && cd "$HOME/proj" && git init -q && git config user.email t@t && git config user.name t
+echo "# demo" >README.md && git add README.md && git commit -qm init
+dk install beads serena rtk --project "$HOME/proj" --opencode --yes
+check "opencode.json in the project" jq -e '.mcp.beads' "$HOME/proj/opencode.json"
+check ".beads exists (bd init ran)" test -d "$HOME/proj/.beads"
+check ".beads is git-ignored" git -C "$HOME/proj" check-ignore -q .beads/x
+check ".serena is git-ignored" git -C "$HOME/proj" check-ignore -q .serena/x
+check ".rtk is git-ignored" git -C "$HOME/proj" check-ignore -q .rtk/x
+check "git status shows only devkit's own files" test -z "$(git -C "$HOME/proj" status --porcelain | grep -vE 'opencode.json|\.gitignore' || true)"
+git -C "$HOME/proj" status --short
+
+step "4b. opencode opened inside the project"
+if command -v opencode >/dev/null 2>&1; then
+  (cd "$HOME/proj" && oc_servers) | tee "$HOME/oc-project.txt"
+  check "project run has beads in the effective config" grep -qx 'beads' "$HOME/oc-project.txt"
+  check "project run has serena in the effective config" grep -qx 'serena' "$HOME/oc-project.txt"
+  check "project run has basic-memory in the effective config" grep -qx 'basic-memory' "$HOME/oc-project.txt"
+fi
+echo "--- opencode plugins after the ctx setup:"
+jq -c '.plugin // .plugins // "none"' "$OC"
+
+step "4c. the OpenCode and Claude Code terminal UIs start in the project (tmux)"
+tui_smoke() {
+  local name="$1" cmd="$2" out="$HOME/tui-$1.txt"
+  tmux kill-session -t "$name" 2>/dev/null
+  tmux new-session -d -s "$name" -x 140 -y 40 -c "$HOME/proj" "$cmd"
+  sleep 12
+  tmux capture-pane -p -t "$name" >"$out" 2>/dev/null
+  if tmux has-session -t "$name" 2>/dev/null; then ok "$name TUI is still running after 12s"; else bad "$name TUI exited early"; fi
+  check "$name TUI drew something" test "$(wc -c <"$out")" -gt 200
+  head -40 "$out" | sed 's/^/    | /'
+  tmux kill-session -t "$name" 2>/dev/null
+}
+if command -v tmux >/dev/null 2>&1; then
+  tui_smoke opencode "opencode"
+  tui_smoke claude "claude"
+else
+  echo "  skip  tmux is not installed in this box"
+fi
+
+step "5. doctor"
+dk doctor --deep
+code=$?
+echo "doctor exit=$code"
+check "doctor exits 0 on a healthy box" test "$code" = "0"
+dk doctor basic-memory --opencode --claude --codex --json | jq -c 'map(.level) | group_by(.) | map({(.[0]): length}) | add'
+dk doctor beads --project "$HOME/proj" --opencode
+
+step "6. a second install changes nothing"
+snap() { (
+  cd "$HOME" && jq -S .mcpServers .claude.json | sha256sum | sed "s/-$/claude.json:mcpServers/" && sha256sum "$OC" .devkit/config.json .devkit/state.json proj/.gitignore
+  sed -n '/>>> devkit:/,/<<< devkit:/p' .codex/config.toml | sha256sum | sed "s/-$/codex:devkit-blocks/"
+); }
+snap >"$HOME/before.sha"
+before="$(sha256sum <"$HOME/before.sha")"
+dk install all --opencode --claude --codex --global --yes >/dev/null 2>&1
+dk install beads serena rtk --project "$HOME/proj" --opencode --yes >/dev/null 2>&1
+snap >"$HOME/after.sha"
+after="$(sha256sum <"$HOME/after.sha")"
+diff "$HOME/before.sha" "$HOME/after.sha" | sed "s/^/        changed: /" | head
+check "config files are identical after a second run" test "$before" = "$after"
+
+step "6b. the Claude Code plugins install with the Claude CLI"
+for p in mask task-tracker token-saver; do
+  mk="$(jq -r .name "$SRC/plugins/claude/$p/.claude-plugin/marketplace.json")"
+  if claude plugin marketplace add "$SRC/plugins/claude/$p" >"$HOME/mk-$p.log" 2>&1 && claude plugin install "$p@$mk" >>"$HOME/mk-$p.log" 2>&1; then
+    ok "$p installed from its marketplace"
+  else
+    bad "$p could not be installed"
+    sed 's/^/        /' "$HOME/mk-$p.log" | head -6
+  fi
+done
+claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee "$HOME/plugin-list.txt"
+for p in mask task-tracker token-saver; do check "$p is in claude plugin list" grep -q "$p" "$HOME/plugin-list.txt"; done
+
+step "7. uninstall"
+dk uninstall beads serena rtk --project "$HOME/proj" --opencode --keep-tool --yes
+check "project entry removed" jq -e '(.mcp // {}) | has("beads") | not' "$HOME/proj/opencode.json"
+check "managed .gitignore block removed" test -z "$(grep 'devkit (managed)' "$HOME/proj/.gitignore" || true)"
+dk uninstall all --keep-tool --yes
+check "opencode entries removed" jq -e '(.mcp // {}) | length == 0' "$OC"
+check "claude entries removed" jq -e '(.mcpServers // {}) | length == 0' "$HOME/.claude.json"
+check "codex blocks removed" test -z "$(grep '>>> devkit:' "$HOME/.codex/config.toml" || true)"
+check "state is empty" jq -e '.managed | length == 0' "$HOME/.devkit/state.json"
+check "data folders are kept" test -d "$HOME/.devkit/basic-memory"
+check "tools are still installed (--keep-tool)" command -v basic-memory
+
+printf '\n%s failed checks\n' "$FAILS"
+[ "$FAILS" = "0" ]

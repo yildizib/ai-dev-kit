@@ -22,6 +22,7 @@ pack_valid() {
   case " $PACKS " in *" $1 "*) return 0 ;; *) return 1 ;; esac
 }
 
+# shellcheck disable=SC2317,SC2329 # the packs call these defaults indirectly
 pack_defaults() {
   pack_describe() { :; }
   pack_default_scope() { echo global; }
@@ -59,7 +60,27 @@ pack_data_dir() {
   [ -n "$name" ] && printf '%s/%s' "$(devkit_home)" "$name"
 }
 
-# tool_path name: recorded path, then PATH.
+# locate name: a command on PATH, or in the usual user-level install folders that PATH may not include yet.
+locate() {
+  local found dir
+  found="$(command -v "$1" 2>/dev/null || true)"
+  if [ -n "$found" ]; then
+    printf '%s' "$found"
+    return 0
+  fi
+  # DEVKIT_ISOLATED=1 (used by test/sandbox.sh) limits the search to PATH and the home folder.
+  local dirs=("$HOME/.local/bin" "$HOME/.cargo/bin")
+  [ "${DEVKIT_ISOLATED:-0}" = "1" ] || dirs+=(/opt/homebrew/bin /usr/local/bin)
+  for dir in "${dirs[@]}"; do
+    if [ -x "$dir/$1" ]; then
+      printf '%s' "$dir/$1"
+      return 0
+    fi
+  done
+  return 0
+}
+
+# tool_path name: recorded path, then PATH and the usual folders.
 tool_path() {
   local recorded
   recorded="$(cfg_get ".tools[\"$1\"]")"
@@ -67,7 +88,7 @@ tool_path() {
     printf '%s' "$recorded"
     return 0
   fi
-  command -v "$1" 2>/dev/null || true
+  locate "$1"
 }
 
 # env_json: the KEY=VALUE lines from stdin as a JSON object.

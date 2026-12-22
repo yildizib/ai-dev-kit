@@ -15,7 +15,13 @@ pack_ctx_id() {
 pack_configure_agent() {
   local bin
   bin="$(tool_path context-mode)"
-  [ -n "$bin" ] || { is_dry && { plan "context-mode setup --agents $(pack_ctx_id "$1") --yes"; return 0; }; die "context-mode is not installed"; }
+  [ -n "$bin" ] || {
+    is_dry && {
+      plan "context-mode setup --agents $(pack_ctx_id "$1") --yes"
+      return 0
+    }
+    die "context-mode is not installed"
+  }
   run "$bin" setup --agents "$(pack_ctx_id "$1")" --yes --no-input --quiet
 }
 pack_unconfigure_agent() {

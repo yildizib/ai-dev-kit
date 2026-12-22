@@ -33,12 +33,27 @@ build_spec() {
   jq -cn --arg c "$path" --argjson a "$args" --argjson e "$env" '{command:$c, args:$a, env:$e}'
 }
 
+# probe cmd args...: runs a tool with the pack's data folder in its environment, so a harmless
+# "--version" never creates files in the tool's default folder (which would look like old data).
+probe() {
+  local data line vars
+  data="$(cfg_get ".data[\"$PACK\"]")"
+  [ -n "$data" ] || data="$(pack_data_dir)"
+  vars="$(pack_env "$data")"
+  (
+    while IFS= read -r line; do [ -n "$line" ] && export "${line?}"; done <<<"$vars"
+    "$@" </dev/null
+  )
+}
+# pack_version path: first line of "<tool> --version", or empty.
+pack_version() { probe "$1" --version 2>/dev/null | head -n 1 || true; }
+
 # ---- install ---------------------------------------------------------------
 install_tool() {
   local tool bin path
   bin="$(pack_main_tool)"
-  if [ -n "$bin" ] && have "$bin"; then
-    ok "$PACK  $bin already installed ($(version_of "$bin"))"
+  if [ -n "$bin" ] && [ -n "$(locate "$bin")" ]; then
+    ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
   else
     info "$PACK  installing $bin"
     pack_install_tool
@@ -47,7 +62,7 @@ install_tool() {
   tools="$(pack_tools)"
   while IFS= read -r tool; do
     [ -n "$tool" ] || continue
-    path="$(command -v "$tool" 2>/dev/null || true)"
+    path="$(locate "$tool")"
     if [ -n "$path" ]; then cfg_set_tool "$tool" "$path"; elif ! is_dry; then warn "$PACK  $tool not found on PATH after install"; fi
   done <<<"$tools"
 }
@@ -88,7 +103,10 @@ configure_agent_scope() { # agent scope
     warn "$PACK  setup for $agent failed"
     return 0
   fi
-  pack_has_mcp || { info "$PACK  has no MCP server; nothing to write for $agent"; return 0; }
+  pack_has_mcp || {
+    info "$PACK  has no MCP server; nothing to write for $agent"
+    return 0
+  }
   file="$(agent_file "$agent" "$scope" "$project")"
   if ! json_valid "$file" && [ "$agent" != "codex" ]; then
     warn "$PACK  $file is not plain JSON (comments?); skipped. Add the entry by hand."
@@ -123,11 +141,12 @@ install_pack() {
     fi
   fi
   if [ -n "$PROJECT" ]; then
-    pack_project_init "$PROJECT"
+    # Ignore the tool's folders first: `bd init` commits its own files to git unless they are already ignored.
     local paths list=() p
     paths="$(pack_project_paths)"
     while IFS= read -r p; do [ -n "$p" ] && list+=("$p"); done <<<"$paths"
     if [ "${#list[@]}" -gt 0 ]; then gitignore_apply "$PROJECT" "${list[@]}"; fi
+    pack_project_init "$PROJECT"
   fi
   hint="$(pack_hint)"
   [ -n "$hint" ] && info "$PACK  next: $hint"
@@ -155,13 +174,14 @@ uninstall_pack() {
   entries="$(state_entries "$PACK")"
   while IFS=$'\037' read -r agent scope project file name; do
     [ -n "$agent" ] || continue
-    if [ -n "$AGENTS" ]; then case " $AGENTS " in *" $agent "*) ;; *) continue ;; esac; fi
+    if [ -n "$AGENTS" ]; then case " $AGENTS " in *" $agent "*) ;; *) continue ;; esac fi
     if [ -n "$PROJECT" ] && [ "$project" != "$PROJECT" ]; then continue; fi
     if [ -z "$PROJECT" ] && [ "$GLOBAL" = "1" ] && [ "$scope" != "global" ]; then continue; fi
     if [ "$file" = "-" ]; then
-      pack_unconfigure_agent "$agent" "$scope" "$project" || true
+      # stdin of the tool must not be the entry list this loop is reading
+      pack_unconfigure_agent "$agent" "$scope" "$project" </dev/null || true
     else
-      agent_unset_mcp "$agent" "$file" "$name"
+      agent_unset_mcp "$agent" "$file" "$name" </dev/null
     fi
     state_remove "$PACK" "$agent" "$scope" "$project" "$name"
     if is_dry; then plan "$PACK  $agent: would remove $name"; else ok "$PACK  removed $name from $agent ($scope)"; fi
@@ -206,18 +226,18 @@ doctor_pack() {
   tools="$(pack_tools)"
   while IFS= read -r tool; do
     [ -n "$tool" ] || continue
-    path="$(command -v "$tool" 2>/dev/null || true)"
+    path="$(locate "$tool")"
     recorded="$(cfg_get ".tools[\"$tool\"]")"
     if [ -z "$path" ]; then
       report FAIL "$PACK" "$tool not found" "devkit install $PACK"
     else
-      report OK "$PACK" "$tool $(version_of "$path")"
+      report OK "$PACK" "$tool $(pack_version "$path")"
       if [ -z "$recorded" ]; then
         report WARN "$PACK" "$tool path not recorded in config.json" "devkit install $PACK"
       elif [ ! -x "$recorded" ]; then
         report WARN "$PACK" "recorded path for $tool is gone: $recorded" "devkit install $PACK"
       fi
-      if [ "$DEEP" = "1" ] && ! with_timeout 10 "$path" --version >/dev/null 2>&1 && ! with_timeout 10 "$path" --help >/dev/null 2>&1; then
+      if [ "$DEEP" = "1" ] && ! probe with_timeout 10 "$path" --version >/dev/null 2>&1 && ! probe with_timeout 10 "$path" --help >/dev/null 2>&1; then
         report FAIL "$PACK" "$tool does not start" "reinstall: devkit install $PACK"
       fi
     fi
@@ -233,7 +253,7 @@ doctor_pack() {
   entries="$(state_entries "$PACK")"
   while IFS=$'\037' read -r agent scope project file name; do
     [ -n "$agent" ] || continue
-    if [ -n "$AGENTS" ]; then case " $AGENTS " in *" $agent "*) ;; *) continue ;; esac; fi
+    if [ -n "$AGENTS" ]; then case " $AGENTS " in *" $agent "*) ;; *) continue ;; esac fi
     if [ "$file" = "-" ]; then
       report OK "$PACK" "$agent ($scope): set up by the tool's own setup"
     elif agent_has_entry "$agent" "$file" "$name"; then
@@ -284,9 +304,9 @@ cmd_list() {
   for p in $PACKS; do
     pack_load "$p"
     tool="$(pack_main_tool)"
-    path="$(command -v "$tool" 2>/dev/null || true)"
+    path="$(locate "$tool")"
     n="$(state_entries "$p" | grep -c . || true)"
-    rows="$rows$(jq -cn --arg p "$p" --arg t "$tool" --arg v "$([ -n "$path" ] && version_of "$path")" \
+    rows="$rows$(jq -cn --arg p "$p" --arg t "$tool" --arg v "$([ -n "$path" ] && pack_version "$path")" \
       --arg d "$(cfg_get ".data[\"$p\"]")" --arg s "$(pack_default_scope)" --argjson n "${n:-0}" --arg x "$(pack_describe)" \
       '{pack:$p,tool:$t,version:$v,installed:($v != ""),scope:$s,entries:$n,data:$d,description:$x}')"$'\n'
   done

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
 import { createCipheriv, randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { Vault, type Profile } from "../src/vault.ts";
 import { connect, execute, installKey, probe, verifyHost } from "../src/ssh.ts";
 import { prepareSudo } from "../src/sudo.ts";
@@ -334,12 +334,14 @@ test("sudo isolates the command from authentication input and preserves shell qu
     // Replace only sudo with a local stand-in; run the actual nested shells.
     const shell = sudo.command.replace(/^\/usr\/bin\/sudo .*? -- /, "");
     expect(shell).toMatch(/^\/bin\/sh /);
-    const result = execFileSync("/bin/sh", ["-c", shell], {
+    // The command redirects stdin from /dev/null, so the shell may exit before the input is written;
+    // on Linux that shows up as EPIPE. Only the output matters here.
+    const result = spawnSync("/bin/sh", ["-c", shell], {
       input: "must not reach cat\n",
       encoding: "utf8",
       stdio: ["pipe", "pipe", "ignore"],
     });
-    expect(result).toBe('a "quoted" $value');
+    expect(result.stdout).toBe('a "quoted" $value');
   }
 });
 

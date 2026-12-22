@@ -58,17 +58,33 @@ EOF
 }
 
 main() {
-  [ $# -gt 0 ] || { usage; exit 0; }
+  [ $# -gt 0 ] || {
+    usage
+    exit 0
+  }
   local command="$1"
   shift
   case "$command" in
-    -h | --help | help) usage; exit 0 ;;
-    -v | --version | version) echo "devkit $DEVKIT_VERSION"; exit 0 ;;
+    -h | --help | help)
+      usage
+      exit 0
+      ;;
+    -v | --version | version)
+      echo "devkit $DEVKIT_VERSION"
+      exit 0
+      ;;
     install | uninstall | doctor | list) ;;
     *) die "unknown command: $command (try: devkit help)" ;;
   esac
 
-  AGENTS=""; GLOBAL=0; PROJECT=""; DEEP=0; FORCE=0; KEEP_TOOL=0; MIGRATE=0; LANG_OPT=""
+  AGENTS=""
+  GLOBAL=0
+  PROJECT=""
+  DEEP=0
+  FORCE=0
+  KEEP_TOOL=0
+  MIGRATE=0
+  LANG_OPT=""
   local requested="" all=0 arg
   while [ $# -gt 0 ]; do
     arg="$1"
@@ -77,7 +93,11 @@ main() {
       --claude) AGENTS="$AGENTS claude" ;;
       --codex) AGENTS="$AGENTS codex" ;;
       --global) GLOBAL=1 ;;
-      --project) shift; [ $# -gt 0 ] || die "--project needs a path"; PROJECT="$1" ;;
+      --project)
+        shift
+        [ $# -gt 0 ] || die "--project needs a path"
+        PROJECT="$1"
+        ;;
       --project=*) PROJECT="${arg#--project=}" ;;
       --dry-run) DRY_RUN=1 ;;
       --yes | -y) YES=1 ;;
@@ -86,12 +106,22 @@ main() {
       --keep-tool) KEEP_TOOL=1 ;;
       --deep) DEEP=1 ;;
       --json) JSON_OUT=1 ;;
-      --lang) shift; [ $# -gt 0 ] || die "--lang needs en or tr"; LANG_OPT="$1" ;;
+      --lang)
+        shift
+        [ $# -gt 0 ] || die "--lang needs en or tr"
+        LANG_OPT="$1"
+        ;;
       --lang=*) LANG_OPT="${arg#--lang=}" ;;
-      -h | --help) usage; exit 0 ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
       all) all=1 ;;
       -*) die "unknown flag: $arg" ;;
-      *) pack_valid "$arg" || die "unknown pack: $arg (packs: $PACKS)"; requested="$requested $arg" ;;
+      *)
+        pack_valid "$arg" || die "unknown pack: $arg (packs: $PACKS)"
+        requested="$requested $arg"
+        ;;
     esac
     shift
   done

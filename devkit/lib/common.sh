@@ -7,16 +7,27 @@ YES="${YES:-0}"
 DEVKIT_EXIT=0 # raised by doctor: 0 ok, 1 warnings, 2 errors
 
 if [ -t 1 ]; then
-  C_RED=$'\033[31m'; C_GREEN=$'\033[32m'; C_YELLOW=$'\033[33m'; C_DIM=$'\033[2m'; C_OFF=$'\033[0m'
+  C_RED=$'\033[31m'
+  C_GREEN=$'\033[32m'
+  C_YELLOW=$'\033[33m'
+  C_DIM=$'\033[2m'
+  C_OFF=$'\033[0m'
 else
-  C_RED=""; C_GREEN=""; C_YELLOW=""; C_DIM=""; C_OFF=""
+  C_RED=""
+  C_GREEN=""
+  C_YELLOW=""
+  C_DIM=""
+  C_OFF=""
 fi
 
 info() { printf '%s\n' "$*"; }
 ok() { printf '%sOK%s    %s\n' "$C_GREEN" "$C_OFF" "$*"; }
 warn() { printf '%sWARN%s  %s\n' "$C_YELLOW" "$C_OFF" "$*" >&2; }
 fail() { printf '%sFAIL%s  %s\n' "$C_RED" "$C_OFF" "$*" >&2; }
-die() { printf '%sdevkit:%s %s\n' "$C_RED" "$C_OFF" "$*" >&2; exit 1; }
+die() {
+  printf '%sdevkit:%s %s\n' "$C_RED" "$C_OFF" "$*" >&2
+  exit 1
+}
 
 is_dry() { [ "$DRY_RUN" = "1" ]; }
 
