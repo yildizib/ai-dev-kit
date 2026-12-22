@@ -1,0 +1,23 @@
+# Changelog
+
+## 0.1.0 (2026-12-22)
+
+First release.
+
+### devkit
+- `install`, `uninstall`, `doctor` and `list` for six packs: `basic-memory`, `serena`, `ctx`, `rtk`, `beads` and `plugins`.
+- Writes MCP entries for OpenCode, Claude Code and Codex, globally or per project. Your own entries are never overwritten without `--force`.
+- Every changed file is backed up to `~/.devkit/backups`; a second run changes nothing; `--dry-run` shows the plan.
+- Keeps AI tool folders out of git in a project (`.beads/`, `.serena/` and friends), without touching history.
+- Data of tools that allow it lives in `~/.devkit/<tool>`; existing data is kept in use and can be copied with `--migrate`.
+- `plugins` pack: installs the OpenCode and Claude Code plugins from `plugins/`; `--migrate` replaces entries that point at older plugin folders.
+- `doctor --fix` runs the install commands doctor suggests, then checks again.
+- macOS and Linux; bash 3.2+ and `jq`.
+
+### plugins
+- OpenCode: ssh-manager, ssh-sidebar, usage-sidebar, agents-sidebar, worktree-sidebar, beads-sidebar, project-memory.
+- Claude Code: mask (also resolves symlinks to secret files and refuses `Grep` aimed at secrets), task-tracker, token-saver.
+- English and Turkish for all of them.
+
+### Testing
+- Unit tests, a Linux Docker suite (lint, format, plugin tests, real installs, OpenCode v2 and Claude CLI), and an isolated local sandbox.
