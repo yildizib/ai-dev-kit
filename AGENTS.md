@@ -4,11 +4,11 @@ This file changes over time. Keep it short and delete outdated information.
 
 ## Project
 
-`ai-dev-kit`: an installer CLI for AI agent tools (`devkit/`) and agent plugins (`plugins/`). Overview: `README.md`. Plan and decisions: `docs/devkit-plan-product.md`.
+`ai-dev-kit`: an installer CLI for AI agent tools (`devkit/`) and agent plugins (`plugins/`). Overview: `README.md`. Commands: `devkit/commands.md`. Plan and decisions: `docs/devkit-plan-product.md`.
 
 ## Layout
 
-- `devkit/`: pure shell CLI. `lib/` shared helpers, `packs/` one script per tool, `templates/` per-agent config templates, `test/` tests.
+- `devkit/`: pure shell CLI. `lib/` shared helpers, `packs/` one script per tool, `test/` tests (`docker/` for Linux QA).
 - `plugins/opencode|claude|codex/`: per-agent plugins. Each plugin is self-contained in its own folder.
 
 ## Rules
@@ -37,10 +37,11 @@ Use Basic Memory (project `main`, folder `Projects/yildizib/ai-dev-kit/`, the la
 
 ## Checks
 
-- `shellcheck -x` must be clean for `devkit/devkit`, `devkit/lib/*.sh`, `devkit/packs/*.sh` and `devkit/test/run.sh`.
-- `bash devkit/test/run.sh` and `node scripts/check-i18n.mjs` must pass.
-- Tests in `devkit/test/` run against a temporary HOME with fake tools and never write to the real user configuration.
-- After a change, run `devkit doctor` and `--dry-run` for the affected pack.
+Run before saying a change is done (details in `devkit/commands.md`, Testing):
+
+- `bash devkit/test/run.sh` and `node scripts/check-i18n.mjs`.
+- `bash devkit/test/docker/docker.sh all`: shellcheck, shfmt (`-i 2 -ci`), plugin tests and real installs on Linux.
+- To try on this Mac, use `devkit/test/sandbox.sh` (isolated under `/private/tmp`), never your real home.
 
 ## Language
 

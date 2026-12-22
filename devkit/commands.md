@@ -1,0 +1,104 @@
+# devkit commands
+
+`devkit` installs the tools your AI coding agents use, writes their MCP entries into OpenCode, Claude Code and Codex, and checks that it all works. Needs bash 3.2+ and `jq`.
+
+```
+devkit install   <pack>... | all  [flags]
+devkit uninstall <pack>... | all  [flags]
+devkit doctor    [<pack>...]      [flags]
+devkit list      [--json]
+devkit help | --version
+```
+
+## Packs
+
+| Pack | What it gives your agent | Scope | Agent setup |
+|---|---|---|---|
+| `basic-memory` | Notes that persist across chats | global | MCP entry; data in `~/.devkit/basic-memory` |
+| `serena` | Symbol-level code navigation and editing | project | MCP entry; data in `~/.devkit/serena` |
+| `ctx` | Keeps large command output out of the chat (Context Mode) | global | runs `context-mode setup` for each agent |
+| `rtk` | Condenses terminal output to save tokens | global | tool only, no MCP server |
+| `beads` | Task tracking that lives in the repository | project | MCP entry (`beads-mcp`); `bd init` in the project |
+
+Tools are installed the way each expects: Homebrew, `uv` or `npm` (on Linux without Homebrew, `rtk` falls back to cargo or its official installer, after asking).
+
+## install
+
+```
+devkit install <pack>... | all [--opencode] [--claude] [--codex] [--global | --project <path>]
+               [--dry-run] [--yes] [--force] [--migrate] [--lang en|tr]
+```
+
+1. Installs the tool if it is missing and records where it is.
+2. For each agent flag, writes the pack's MCP entry (global or project).
+3. With `--project`, adds the tool's folders (`.beads/`, `.serena/`, `.rtk/` ...) to `.gitignore` first, unless they are already ignored or tracked, then runs the pack's project setup (`bd init`).
+
+Without an agent flag only the tool is installed. `serena` and `beads` are project-scoped: give `--project <path>` (or `--global`). Running it again changes nothing.
+
+| Flag | Meaning |
+|---|---|
+| `--opencode` `--claude` `--codex` | agents to configure |
+| `--global` | the agent's user-level config (`~/.config/opencode/opencode.json`, `~/.claude.json`, `~/.codex/config.toml`) |
+| `--project <path>` | that project's config (`opencode.json`, `.mcp.json`, `.codex/config.toml`); needs a pack name |
+| `--dry-run` | print the plan, change nothing |
+| `--yes`, `-y` | do not ask (needed for non-interactive runs) |
+| `--force` | replace an MCP entry with the same name that devkit did not write |
+| `--migrate` | copy existing tool data (for example `~/.basic-memory`) into `~/.devkit`; the original stays |
+| `--lang en\|tr` | language for devkit's plugins, stored in `~/.devkit/config.json` |
+
+```bash
+devkit install all --opencode --claude --codex --global
+devkit install ctx rtk                                   # tools only
+devkit install beads serena --project . --opencode
+devkit install basic-memory --opencode --global --migrate
+```
+
+## uninstall
+
+```
+devkit uninstall <pack>... | all [agent flags] [--global | --project <path>] [--keep-tool] [--yes] [--dry-run]
+```
+
+Removes only the entries recorded in `~/.devkit/state.json` and the `devkit (managed)` block in `.gitignore`. Your own entries are untouched. Data folders are kept. The tool itself is removed after a question, or never with `--keep-tool`.
+
+## doctor
+
+```
+devkit doctor [<pack>...] [agent flags] [--project <path>] [--deep] [--json]
+```
+
+Reports `OK`, `WARN` or `FAIL` per pack: tool present, agent entries valid, data folder, and the command that fixes a problem. `--deep` also starts the tools. `--json` prints machine-readable rows. The exit code is non-zero when any check fails.
+
+## list
+
+`devkit list` shows each pack with its state (`ok`, `missing`), scope, number of agent entries and description. `--json` for scripts.
+
+## Where things live
+
+`${DEVKIT_HOME:-~/.devkit}`:
+
+| Path | Content |
+|---|---|
+| `config.json` | language, recorded tool paths, data folders |
+| `state.json` | the entries devkit wrote (what `uninstall` may remove) |
+| `backups/` | a timestamped copy of every file devkit changed |
+| `<tool>/` | data of tools that let you move it (`basic-memory`, `serena`) |
+
+Existing data is never moved silently: devkit keeps using it and prints how to `--migrate`.
+
+## Safety rules
+
+- Every change goes through one wrapper, so `--dry-run` is exact.
+- Every file is backed up before it is written; a second run is a no-op.
+- An MCP entry devkit did not write is never overwritten without `--force`.
+- Tokens, keys and environment values are never printed.
+
+## Testing
+
+```bash
+bash devkit/test/run.sh                      # 13 cases, temporary HOME, fake tools
+bash devkit/test/docker/docker.sh all        # lint, format, plugin tests, real installs on Linux
+bash devkit/test/sandbox.sh                  # the real-install test on this machine, under /private/tmp
+```
+
+`docker.sh` modes: `qa`, `e2e`, `existing` (a box with your own settings), `all`, `shell`. Nothing touches your real home.
