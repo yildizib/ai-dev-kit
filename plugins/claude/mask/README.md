@@ -41,7 +41,7 @@ Optional name detection: run `./install.sh` (installs Ollama if you agree, pulls
 
 Plugin options: **Custom terms**, **Local Ollama model**, **Extra rules for the model**, **Language** (`en` or `tr`, default `en`). The built-in detection understands English and Turkish keywords whichever language you choose.
 
-Known limits: images and PDFs need `python3` (PDF text and OCR use `swift`, so macOS) and, for images, the local model; otherwise they pass unchecked and you are told. Symlinks to secret files are not resolved. `Grep` and `Glob` are not guarded.
+Known limits: images and PDFs need `python3` (PDF text and OCR use `swift`, so macOS) and, for images, the local model; otherwise they pass unchecked and you are told. Symlinks to secret files are resolved (needs `realpath`). `Grep` aimed at a secret file, by path or by a glob such as `.env*`, is refused; broad searches over a folder and `Glob` (names only) are not filtered, and `Bash` is guarded only by the words of the command.
 
 ## Develop
 

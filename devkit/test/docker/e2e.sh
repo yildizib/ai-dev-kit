@@ -124,7 +124,7 @@ dk doctor beads --project "$HOME/proj" --opencode
 
 step "6. a second install changes nothing"
 snap() { (
-  cd "$HOME" && jq -S .mcpServers .claude.json | sha256sum | sed "s/-$/claude.json:mcpServers/" && sha256sum "$OC" .devkit/config.json .devkit/state.json proj/.gitignore
+  cd "$HOME" && jq -S .mcpServers .claude.json | sha256sum | sed "s/-$/claude.json:mcpServers/" && sha256sum "$OC" .config/opencode/cli.json .devkit/config.json .devkit/state.json proj/.gitignore
   sed -n '/>>> devkit:/,/<<< devkit:/p' .codex/config.toml | sha256sum | sed "s/-$/codex:devkit-blocks/"
 ); }
 snap >"$HOME/before.sha"
@@ -136,18 +136,19 @@ after="$(sha256sum <"$HOME/after.sha")"
 diff "$HOME/before.sha" "$HOME/after.sha" | sed "s/^/        changed: /" | head
 check "config files are identical after a second run" test "$before" = "$after"
 
-step "6b. the Claude Code plugins install with the Claude CLI"
-for p in mask task-tracker token-saver; do
-  mk="$(jq -r .name "$SRC/plugins/claude/$p/.claude-plugin/marketplace.json")"
-  if claude plugin marketplace add "$SRC/plugins/claude/$p" >"$HOME/mk-$p.log" 2>&1 && claude plugin install "$p@$mk" >>"$HOME/mk-$p.log" 2>&1; then
-    ok "$p installed from its marketplace"
-  else
-    bad "$p could not be installed"
-    sed 's/^/        /' "$HOME/mk-$p.log" | head -6
-  fi
-done
+step "6b. the plugins devkit installed, as OpenCode v2 and the Claude CLI see them"
+check "plugin copies exist" test -f "$HOME/.devkit/plugins/opencode/usage-sidebar/package.json" -a -f "$HOME/.devkit/plugins/claude/mask/.claude-plugin/plugin.json"
+check "ssh-manager has its dependencies" test -d "$HOME/.devkit/plugins/opencode/ssh-manager/node_modules/ssh2"
+check "opencode.json lists the server plugins" jq -e '[.plugins[] | select(contains(".devkit/plugins"))] | length == 2' "$OC"
+check "cli.json lists the terminal UI plugins" jq -e '(.plugins | length) == 5' "$HOME/.config/opencode/cli.json"
+check "OpenCode v2 reads the plugin entries" bash -c "opencode debug config 2>/dev/null | sed 's/\\x1b\\[[0-9;]*m//g' | grep -q '.devkit/plugins/opencode/usage-sidebar'"
 claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee "$HOME/plugin-list.txt"
 for p in mask task-tracker token-saver; do check "$p is in claude plugin list" grep -q "$p" "$HOME/plugin-list.txt"; done
+check "the Claude plugins were installed from the devkit copies" grep -q ".devkit/plugins/claude" "$HOME/plugin-list.txt"
+dk doctor plugins --opencode --claude
+check "doctor is clean for plugins" dk doctor plugins --opencode --claude
+rm -f "$HOME/.config/opencode/cli.json"
+check "doctor --fix restores a deleted cli.json" bash -c "'$DK' doctor plugins --opencode --fix >/dev/null 2>&1; jq -e '.plugins | length == 5' '$HOME/.config/opencode/cli.json'"
 
 step "7. uninstall"
 dk uninstall beads serena rtk --project "$HOME/proj" --opencode --keep-tool --yes
@@ -158,6 +159,8 @@ check "opencode entries removed" jq -e '(.mcp // {}) | length == 0' "$OC"
 check "claude entries removed" jq -e '(.mcpServers // {}) | length == 0' "$HOME/.claude.json"
 check "codex blocks removed" test -z "$(grep '>>> devkit:' "$HOME/.codex/config.toml" || true)"
 check "state is empty" jq -e '.managed | length == 0' "$HOME/.devkit/state.json"
+check "plugin copies are removed" test ! -d "$HOME/.devkit/plugins/opencode" -a ! -d "$HOME/.devkit/plugins/claude"
+check "claude plugins are uninstalled" bash -c "! claude plugin list 2>/dev/null | grep -q mask"
 check "data folders are kept" test -d "$HOME/.devkit/basic-memory"
 check "tools are still installed (--keep-tool)" command -v basic-memory
 

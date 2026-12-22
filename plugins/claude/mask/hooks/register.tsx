@@ -56,6 +56,28 @@ const SECRET_FILE =
 const touchesSecretFile = (command: string): boolean =>
   command.split(/[\s"'=;|&()<>`$]+/).some(word => word !== '' && SECRET_FILE.test(word))
 
+// For a Grep "glob" filter: the same names as SECRET_FILE, written as patterns (".env*", "*.pem").
+const SECRET_GLOB =
+  /(\.env|id_(rsa|dsa|ed25519|ecdsa)|\.(pem|p12|pfx|key|p8|jks|keystore)\b|credentials|\.npmrc|\.netrc|\.pgpass|\.git-credentials|kubeconfig)/i
+
+// The real path behind a symlink, or undefined when it cannot be resolved (then only the given name counts).
+const resolveLink = async ($: EngineInterface, path: string): Promise<string | undefined> => {
+  try {
+    const r = await $.process.run(['realpath', path], { timeoutMs: 3000 })
+    const out = typeof r.stdout === 'string' ? r.stdout.trim() : ''
+    return r.exitCode === 0 && out !== '' ? out : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// A symlink with an innocent name can point at a secret file, so the resolved path is checked too.
+const guard = async ($: EngineInterface, path: string) => {
+  if (SECRET_FILE.test(path)) return { deny: t('deny.secretFile', { path }) }
+  const real = await resolveLink($, path)
+  return real !== undefined && SECRET_FILE.test(real) ? { deny: t('deny.secretFile', { path }) } : undefined
+}
+
 const luhn = (digits: string): boolean => {
   let sum = 0
   let dbl = false
@@ -647,11 +669,9 @@ export const register: Register = (on, options) => {
   })
 
   // 2) Gizli dosyaları okuma/yazma ve Bash ile erişimi engelle
-  const guard = (path: string) =>
-    SECRET_FILE.test(path) ? { deny: t('deny.secretFile', { path }) } : undefined
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
-    const blocked = guard(e.file_path)
+    const blocked = await guard($, e.file_path)
     if (blocked !== undefined) return blocked
     const known = maskedFiles.get(e.file_path)
     if (known !== undefined) return { deny: maskedNotice(e.file_path, known) }
@@ -676,8 +696,20 @@ export const register: Register = (on, options) => {
     }
     return next(e)
   })
-  on('tool.call', { tool: 'Edit' }, ($, e, next) => guard(e.file_path) ?? next(e))
-  on('tool.call', { tool: 'Write' }, ($, e, next) => guard(e.file_path) ?? next(e))
+  on('tool.call', { tool: 'Edit' }, async ($, e, next) => (await guard($, e.file_path)) ?? next(e))
+  on('tool.call', { tool: 'Write' }, async ($, e, next) => (await guard($, e.file_path)) ?? next(e))
+  // Grep aimed at a secret file, by path or by a glob such as ".env*", would print its lines. Glob only lists names.
+  on('tool.call', { tool: 'Grep' }, async ($, e, next) => {
+    const args = e as { path?: unknown; glob?: unknown }
+    if (typeof args.path === 'string') {
+      const blocked = await guard($, args.path)
+      if (blocked !== undefined) return blocked
+    }
+    if (typeof args.glob === 'string' && SECRET_GLOB.test(args.glob)) {
+      return { deny: t('deny.secretFile', { path: args.glob }) }
+    }
+    return next(e)
+  })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     if (touchesSecretFile(e.command)) {

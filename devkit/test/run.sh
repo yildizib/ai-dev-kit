@@ -25,7 +25,7 @@ exit 0
 EOF
   chmod +x "$STUBS/$tool"
 }
-for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm; do make_stub "$tool"; done
+for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm claude; do make_stub "$tool"; done
 
 # ---- helpers ------------------------------------------------------------------
 new_env() {
@@ -166,7 +166,9 @@ make_stub serena
 check "doctor --json is valid JSON" bash -c "'$DEVKIT' doctor basic-memory --json 2>/dev/null | jq -e 'type == \"array\"'"
 
 case_start "list and argument errors"
-check "list --json names every pack" bash -c "'$DEVKIT' list --json | jq -e 'length == 5'"
+check "list --json names every pack" bash -c "'$DEVKIT' list --json | jq -e 'length == 6'"
+dk list >/dev/null 2>&1
+check "list and doctor on a fresh box create nothing in the devkit home" bash -c "dk() { '$DEVKIT' \"\$@\"; }; dk doctor >/dev/null 2>&1; test ! -e '$DEVKIT_HOME/serena' -a ! -e '$DEVKIT_HOME/basic-memory'"
 check_not "--project with 'all' is refused" dk install all --project "$T/proj"
 check_not "--project without a pack is refused" dk install --project "$T/proj"
 check_not "an unknown pack is refused" dk install nope
@@ -203,6 +205,51 @@ check "serena asks for --project or --global" grep -q 'project-scoped' "$T/out.t
 check "nothing was written for opencode" test ! -e "$XDG_CONFIG_HOME/opencode/opencode.json"
 dk install rtk --opencode --global >"$T/out.txt" 2>&1
 check "rtk reports that it has no MCP server" grep -q 'no MCP server' "$T/out.txt"
+
+case_start "plugins: OpenCode entries, an older entry is never loaded twice, --migrate switches"
+OCD="$XDG_CONFIG_HOME/opencode"
+mkdir -p "$OCD"
+printf '{"plugins":["file:///old/place/opencode-ssh-manager","file:///keep/mine"]}\n' >"$OCD/opencode.json"
+printf '{"plugins":["file:///old/place/agents-sidebar"]}\n' >"$OCD/cli.json"
+dk install plugins --opencode --global >"$T/out.txt" 2>&1
+check "an older entry is reported and left in place" grep -q 'already configured from an older folder' "$T/out.txt"
+check "server plugin is listed once under devkit" jq -e --arg d "file://$DEVKIT_HOME/plugins/opencode/usage-sidebar" '.plugins | index($d)' "$OCD/opencode.json"
+check "the older ssh-manager entry is untouched" jq -e '.plugins | index("file:///old/place/opencode-ssh-manager")' "$OCD/opencode.json"
+check "ssh-manager is not added a second time" jq -e '[.plugins[] | select(contains("ssh-manager"))] | length == 1' "$OCD/opencode.json"
+check "terminal UI plugins go to cli.json" jq -e '.plugins | length == 5' "$OCD/cli.json"
+check "plugin files are copied without node_modules" bash -c "test -f '$DEVKIT_HOME/plugins/opencode/usage-sidebar/package.json' && test ! -d '$DEVKIT_HOME/plugins/opencode/ssh-sidebar/node_modules'"
+check "dependencies are installed for plugins that need them" grep -q 'npm ci' "$STUB_LOG"
+before="$(snapshot)"
+dk install plugins --opencode --global >/dev/null 2>&1
+check "a second install changes nothing" test "$before" = "$(snapshot)"
+dk install plugins --opencode --global --migrate >/dev/null 2>&1
+check "--migrate replaces the older entries" jq -e '([.plugins[] | select(contains("/old/place"))] | length == 0) and (.plugins | index("file:///keep/mine"))' "$OCD/opencode.json"
+check "--migrate moves ssh-manager and agents-sidebar to devkit" bash -c "jq -e --arg d 'file://$DEVKIT_HOME/plugins/opencode/ssh-manager' '.plugins | index(\$d)' '$OCD/opencode.json' && jq -e '[.plugins[] | select(contains(\"/old/place\"))] | length == 0' '$OCD/cli.json'"
+dk uninstall plugins --opencode --yes --keep-tool >/dev/null 2>&1
+check "uninstall removes only devkit's plugin entries" jq -e '.plugins == ["file:///keep/mine"]' "$OCD/opencode.json"
+check "uninstall removes the copies" test ! -d "$DEVKIT_HOME/plugins/opencode"
+
+case_start "plugins: Claude Code install, language option, uninstall; project scope is refused"
+dk install plugins --claude --global --lang tr >"$T/out.txt" 2>&1
+for p in mask task-tracker token-saver; do check "claude plugin install $p" grep -q "claude plugin install $p@" "$STUB_LOG"; done
+check "the language is set as a plugin option" grep -q 'claude plugin configure mask@' "$STUB_LOG"
+check "the plugin is copied to the devkit home" test -f "$DEVKIT_HOME/plugins/claude/mask/.claude-plugin/plugin.json"
+dk uninstall plugins --claude --yes --keep-tool >/dev/null 2>&1
+check "claude plugin uninstall ran" grep -q 'claude plugin uninstall mask@' "$STUB_LOG"
+dk install plugins --opencode --project "$T/proj" >"$T/out.txt" 2>&1
+check "per-project plugins are refused with a reason" grep -q 'not per project' "$T/out.txt"
+
+case_start "doctor --fix runs the install it suggests and checks again"
+OCD="$XDG_CONFIG_HOME/opencode"
+dk install basic-memory plugins --opencode --global >/dev/null 2>&1
+jq 'del(.mcp["basic-memory"])' "$OCD/opencode.json" >"$T/oc.json" && mv "$T/oc.json" "$OCD/opencode.json"
+rm -f "$OCD/cli.json"
+check_not "doctor reports the damage" dk doctor basic-memory plugins --opencode
+dk doctor basic-memory plugins --opencode --fix >"$T/out.txt" 2>&1 || true
+check "--fix brings the MCP entry back" jq -e '.mcp["basic-memory"]' "$OCD/opencode.json"
+check "--fix brings the plugin list back" jq -e '.plugins | length == 5' "$OCD/cli.json"
+check "doctor is clean after --fix" dk doctor basic-memory plugins --opencode
+check "--fix says what it ran" grep -q 'fix: devkit install' "$T/out.txt"
 
 printf '\n%s cases, %s failed checks\n' "$CASES" "$FAILS"
 [ "$FAILS" = "0" ]

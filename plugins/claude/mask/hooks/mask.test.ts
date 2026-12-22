@@ -331,6 +331,29 @@ test('secret files are blocked in any case and by every shell word', async ($, o
   expect(JSON.stringify(fine)).not.toContain('secret file')
 })
 
+test('a symlink to a secret file and a Grep aimed at secrets are blocked', async ($, on) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', (_, e) => {
+    const cmd = (e as { argv?: string[] }).argv ?? []
+    const target = cmd[0] === 'realpath' && cmd[1] === '/proj/notes.txt' ? '/home/u/.ssh/id_rsa' : (cmd[1] ?? '')
+    return { value: { exitCode: 0, stdout: target + '\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('tool.call', { tool: 'Read' }, () => ({ result: { content: 'x' } as never }))
+  on('tool.call', { tool: 'Grep' }, () => ({ result: { content: 'x' } as never }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const link = await $.tool.call({ tool: 'Read', file_path: '/proj/notes.txt' } as never)
+  expect(JSON.stringify(link)).toContain('secret file')
+  const grepPath = await $.tool.call({ tool: 'Grep', pattern: 'x', path: '/proj/.env.local' } as never)
+  expect(JSON.stringify(grepPath)).toContain('secret file')
+  const grepGlob = await $.tool.call({ tool: 'Grep', pattern: 'x', path: '/proj', glob: '**/.env*' } as never)
+  expect(JSON.stringify(grepGlob)).toContain('secret file')
+  const fine = await $.tool.call({ tool: 'Grep', pattern: 'x', path: '/proj/src', glob: '*.ts' } as never)
+  expect(JSON.stringify(fine)).not.toContain('secret file')
+})
+
 test('with the model configured but Ollama down, the user is warned and the rules still mask', { options: { llmModel: 'gemma4:e2b' } }, async ($, on) => {
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))

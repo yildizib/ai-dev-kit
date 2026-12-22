@@ -308,7 +308,8 @@ Rules shared with the plugins:
 | 5 | Should project config files (`opencode.json` etc.) go into git? | Leave alone, only list them. |
 | 6 | Is the `jq` dependency acceptable? | Yes. |
 | 7 | macOS only, or Linux too? | Decided: macOS and Linux from the start. |
-| 8 | Leave `doctor --fix` out of the first version? | Leave it out. |
+| 8 | `doctor --fix`? | Done: it runs the `devkit install ...` fixes doctor suggests, then checks again; other hints stay manual. |
 | 9 | Is `--deep` off by default? | Off. |
-| 10 | Is `~/.config/agent-tools/launch-mcp` part of devkit for `beads`? | Needs inspection first. |
-| 11 | What each tool actually creates inside a project (`.rtk`, `.context-mode`, etc.) | Verify before implementing, currently a guess. |
+| 10 | Is `~/.config/agent-tools/launch-mcp` part of devkit for `beads`? | No. It is a personal wrapper that starts servers by name from one `mcp.json`. devkit writes entries with the tool's absolute path and explicit environment, so no wrapper is needed. |
+| 11 | What each tool actually creates inside a project | Verified on Linux with the real tools: `bd init` creates `.beads/` and `.beads.gate.lock` (plus `.agents/`, `CLAUDE.md` unless `--skip-agents`, which devkit passes); `serena` creates `.serena/`; `rtk` and `context-mode` create nothing in the project (context-mode keeps its database in `~/.claude/context-mode`). `.rtk/` and `.context-mode/` stay in the ignore list as a precaution. |
+| 12 | How do plugins get installed? | Done: the `plugins` pack copies each plugin to `~/.devkit/plugins/<agent>/<name>` and lists it (`file://`, key `plugins`: server plugins in `opencode.json`, terminal UI plugins in `cli.json`); Claude Code plugins go through a local marketplace and `claude plugin install`, with `lang` set as a plugin option. An older entry for the same plugin is never loaded twice: it is left alone unless `--migrate` replaces it (backup first). |

@@ -4,8 +4,8 @@
 
 A solo developer using OpenCode, Claude Code or Codex ends up assembling the same pieces: memory that survives between chats, code navigation that understands symbols, task tracking, token savings. Each piece installs its own way and wires into each agent differently. `devkit` does that work, keeps your settings and project git history clean, and tells you when something is broken.
 
-- **`devkit/`**: a small shell CLI (bash and `jq`, macOS and Linux) that installs and configures five tools: `basic-memory`, `serena`, `ctx`, `rtk`, `beads`.
-- **`plugins/`**: ready-made plugins for OpenCode (7) and Claude Code (3), English and Turkish.
+- **`devkit/`**: a small shell CLI (bash and `jq`, macOS and Linux) that installs and configures five tools (`basic-memory`, `serena`, `ctx`, `rtk`, `beads`) and installs the plugins below.
+- **`plugins/`**: ready-made plugins for OpenCode (7) and Claude Code (3), English and Turkish. `devkit install plugins` sets them up.
 
 ## Quick start
 

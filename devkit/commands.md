@@ -19,8 +19,20 @@ devkit help | --version
 | `ctx` | Keeps large command output out of the chat (Context Mode) | global | runs `context-mode setup` for each agent |
 | `rtk` | Condenses terminal output to save tokens | global | tool only, no MCP server |
 | `beads` | Task tracking that lives in the repository | project | MCP entry (`beads-mcp`); `bd init` in the project |
+| `plugins` | The OpenCode (7) and Claude Code (3) plugins from this repository | global | plugin entries, see below |
 
 Tools are installed the way each expects: Homebrew, `uv` or `npm` (on Linux without Homebrew, `rtk` falls back to cargo or its official installer, after asking).
+
+## plugins
+
+`devkit install plugins --opencode --claude` installs the plugins in `plugins/`:
+
+- **OpenCode:** each plugin is copied to `~/.devkit/plugins/opencode/<name>` (with `npm ci` for those that have dependencies) and listed as a `file://` entry under `plugins` in `opencode.json` (server plugins: ssh-manager, usage-sidebar) or `cli.json` (terminal UI plugins).
+- **Claude Code:** each plugin is copied to `~/.devkit/plugins/claude/<name>`, added as a local marketplace and installed with `claude plugin install`. `--lang en|tr` is saved as the plugin's `lang` option.
+- Copies live under `~/.devkit`, so moving or deleting the checkout breaks nothing. Run `install` again to update them.
+- If OpenCode already lists the same plugin from an older folder (for example a standalone checkout), devkit leaves it alone and warns, because it would load twice. `--migrate` replaces that entry with the devkit copy (backed up first; the old folder itself is untouched).
+- Plugins are per user: `--project` is refused. There are no Codex plugins yet.
+- `devkit uninstall plugins` removes only the entries under `~/.devkit/plugins` and the copies.
 
 ## install
 
@@ -43,7 +55,7 @@ Without an agent flag only the tool is installed. `serena` and `beads` are proje
 | `--dry-run` | print the plan, change nothing |
 | `--yes`, `-y` | do not ask (needed for non-interactive runs) |
 | `--force` | replace an MCP entry with the same name that devkit did not write |
-| `--migrate` | copy existing tool data (for example `~/.basic-memory`) into `~/.devkit`; the original stays |
+| `--migrate` | copy existing tool data (for example `~/.basic-memory`) into `~/.devkit`, the original stays; for `plugins`, replace entries that point at an older plugin folder |
 | `--lang en\|tr` | language for devkit's plugins, stored in `~/.devkit/config.json` |
 
 ```bash
@@ -64,10 +76,12 @@ Removes only the entries recorded in `~/.devkit/state.json` and the `devkit (man
 ## doctor
 
 ```
-devkit doctor [<pack>...] [agent flags] [--project <path>] [--deep] [--json]
+devkit doctor [<pack>...] [agent flags] [--project <path>] [--deep] [--fix] [--json]
 ```
 
 Reports `OK`, `WARN` or `FAIL` per pack: tool present, agent entries valid, data folder, and the command that fixes a problem. `--deep` also starts the tools. `--json` prints machine-readable rows. The exit code is non-zero when any check fails.
+
+`--fix` runs the `devkit install ...` commands that doctor suggests (each once, with `--yes`), then checks again. Other suggestions, such as `git rm --cached`, are listed for you to run yourself.
 
 ## list
 

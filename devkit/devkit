@@ -51,6 +51,7 @@ Other flags:
   --keep-tool   uninstall: remove the agent config only
   --lang en|tr  language for devkit's plugins
   --deep        doctor: also start the tools
+  --fix         doctor: run the "devkit install" fixes it suggests, then check again
   --json        doctor, list: machine-readable output
 
 Data lives in \${DEVKIT_HOME:-~/.devkit}: config.json, state.json and one folder per tool.
@@ -81,6 +82,7 @@ main() {
   GLOBAL=0
   PROJECT=""
   DEEP=0
+  FIX=0
   FORCE=0
   KEEP_TOOL=0
   MIGRATE=0
@@ -105,6 +107,7 @@ main() {
       --migrate) MIGRATE=1 ;;
       --keep-tool) KEEP_TOOL=1 ;;
       --deep) DEEP=1 ;;
+      --fix) FIX=1 ;;
       --json) JSON_OUT=1 ;;
       --lang)
         shift

@@ -38,12 +38,20 @@ build_spec() {
 probe() {
   local data line vars
   data="$(cfg_get ".data[\"$PACK\"]")"
-  [ -n "$data" ] || data="$(pack_data_dir)"
+  # Not set up yet: probe with a throwaway folder so a read-only command never creates the real one.
+  local scratch=""
+  if [ -z "$data" ]; then
+    scratch="$(mktemp -d)"
+    data="$scratch"
+  fi
   vars="$(pack_env "$data")"
+  local rc=0
   (
     while IFS= read -r line; do [ -n "$line" ] && export "${line?}"; done <<<"$vars"
     "$@" </dev/null
-  )
+  ) || rc=$?
+  [ -z "$scratch" ] || rm -rf "$scratch"
+  return "$rc"
 }
 # pack_version path: first line of "<tool> --version", or empty.
 pack_version() { probe "$1" --version 2>/dev/null | head -n 1 || true; }
@@ -52,6 +60,7 @@ pack_version() { probe "$1" --version 2>/dev/null | head -n 1 || true; }
 install_tool() {
   local tool bin path
   bin="$(pack_main_tool)"
+  [ -n "$bin" ] || return 0 # a pack without a tool (plugins)
   if [ -n "$bin" ] && [ -n "$(locate "$bin")" ]; then
     ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
   else
@@ -99,6 +108,8 @@ configure_agent_scope() { # agent scope
     state_add "$PACK" "$agent" "$scope" "$project" "-" "$name"
     if is_dry; then plan "$PACK  $agent: would run the tool's own setup"; else ok "$PACK  configured for $agent ($scope) by the tool's own setup"; fi
     return 0
+  elif [ "$rc" = "3" ]; then
+    return 0 # the pack said why it skipped this agent
   elif [ "$rc" != "2" ]; then
     warn "$PACK  setup for $agent failed"
     return 0
@@ -255,16 +266,20 @@ doctor_pack() {
     [ -n "$agent" ] || continue
     if [ -n "$AGENTS" ]; then case " $AGENTS " in *" $agent "*) ;; *) continue ;; esac fi
     if [ "$file" = "-" ]; then
-      report OK "$PACK" "$agent ($scope): set up by the tool's own setup"
+      if [ "$(type -t pack_check_agent)" = "function" ]; then
+        pack_check_agent "$agent" "$scope"
+      else
+        report OK "$PACK" "$agent ($scope): set up by the tool's own setup"
+      fi
     elif agent_has_entry "$agent" "$file" "$name"; then
       report OK "$PACK" "$agent ($scope): entry $name in $file"
     else
-      report WARN "$PACK" "$agent ($scope): entry $name missing from $file" "devkit install $PACK --$agent"
+      report WARN "$PACK" "$agent ($scope): entry $name missing from $file" "devkit install $PACK --$agent $(scope_flags "$scope" "$project")"
     fi
   done <<<"$entries"
   for want in $AGENTS; do
     if ! printf '%s\n' "$entries" | awk -F'\037' -v a="$want" '$1 == a { found = 1 } END { exit !found }'; then
-      report WARN "$PACK" "not configured for $want" "devkit install $PACK --$want"
+      report WARN "$PACK" "not configured for $want" "devkit install $PACK --$want $(scope_flags "" "$PROJECT")"
     fi
   done
   if [ -n "$PROJECT" ] && is_git_repo "$PROJECT"; then
@@ -286,13 +301,68 @@ doctor_pack() {
   return 0
 }
 
-cmd_doctor() {
-  command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
+# scope_flags scope project: the flags that put an install back where doctor found the entry.
+scope_flags() {
+  if [ -n "$2" ]; then
+    printf -- '--project %s' "$2"
+  elif [ "$1" = "global" ] || [ -z "$1" ]; then
+    if [ "$(pack_default_scope)" = "global" ] || [ "$1" = "global" ]; then printf -- '--global'; fi
+  fi
+}
+
+doctor_all() {
   local p
   for p in $SELECTED; do
     pack_load "$p"
     doctor_pack
   done
+}
+
+# doctor_fix: runs the "devkit install ..." hints doctor printed, once each. Other hints stay manual.
+doctor_fix() {
+  local hint args seen="" manual=""
+  while IFS= read -r hint; do
+    [ -n "$hint" ] || continue
+    case "$seen" in *"|$hint|"*) continue ;; esac
+    seen="$seen|$hint|"
+    case "$hint" in
+      "devkit install "*)
+        info "fix: $hint"
+        read -r -a args <<<"${hint#devkit }"
+        args+=(--yes)
+        is_dry && args+=(--dry-run)
+        "$DEVKIT_ROOT/devkit" "${args[@]}" </dev/null || warn "the fix did not finish: $hint"
+        ;;
+      *) manual="$manual$hint"$'\n' ;;
+    esac
+  done <<<"$FIX_HINTS"
+  if [ -n "$manual" ]; then
+    info "To do by hand:"
+    printf '%s' "$manual" | awk '!s[$0]++ { print "  " $0 }'
+  fi
+}
+
+cmd_doctor() {
+  command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
+  FIX_HINTS=""
+  if [ "$FIX" = "1" ]; then
+    local saved_json="$JSON_OUT"
+    JSON_OUT=0
+    doctor_all
+    if [ -n "$FIX_HINTS" ]; then
+      info ""
+      doctor_fix
+      info ""
+      info "Checking again:"
+    else
+      info "Nothing to fix."
+    fi
+    JSON_OUT="$saved_json"
+    DEVKIT_EXIT=0
+    JSON_ROWS=""
+    FIX_HINTS=""
+  fi
+  doctor_all
   if [ "$JSON_OUT" = "1" ]; then printf '%s' "$JSON_ROWS" | jq -s .; fi
   return "$DEVKIT_EXIT"
 }
@@ -304,11 +374,12 @@ cmd_list() {
   for p in $PACKS; do
     pack_load "$p"
     tool="$(pack_main_tool)"
-    path="$(locate "$tool")"
+    path=""
+    [ -n "$tool" ] && path="$(locate "$tool")"
     n="$(state_entries "$p" | grep -c . || true)"
     rows="$rows$(jq -cn --arg p "$p" --arg t "$tool" --arg v "$([ -n "$path" ] && pack_version "$path")" \
       --arg d "$(cfg_get ".data[\"$p\"]")" --arg s "$(pack_default_scope)" --argjson n "${n:-0}" --arg x "$(pack_describe)" \
-      '{pack:$p,tool:$t,version:$v,installed:($v != ""),scope:$s,entries:$n,data:$d,description:$x}')"$'\n'
+      '{pack:$p,tool:$t,version:$v,installed:($v != "" or ($t == "" and $n > 0)),scope:$s,entries:$n,data:$d,description:$x}')"$'\n'
   done
   if [ "$JSON_OUT" = "1" ]; then
     printf '%s' "$rows" | jq -s .

@@ -5,6 +5,7 @@
 DRY_RUN="${DRY_RUN:-0}"
 YES="${YES:-0}"
 DEVKIT_EXIT=0 # raised by doctor: 0 ok, 1 warnings, 2 errors
+FIX_HINTS=""  # fix commands doctor suggested, one per line
 
 if [ -t 1 ]; then
   C_RED=$'\033[31m'
@@ -93,6 +94,7 @@ JSON_OUT=0
 # report LEVEL pack message [hint]   (LEVEL: OK WARN FAIL)
 report() {
   local level="$1" pack="$2" message="$3" hint="${4:-}"
+  case "$level" in WARN | FAIL) [ -n "$hint" ] && FIX_HINTS="$FIX_HINTS$hint"$'\n' ;; esac
   case "$level" in
     WARN) [ "$DEVKIT_EXIT" -lt 1 ] && DEVKIT_EXIT=1 ;;
     FAIL) DEVKIT_EXIT=2 ;;
