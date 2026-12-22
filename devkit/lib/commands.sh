@@ -284,6 +284,7 @@ doctor_pack() {
       fi
     fi
   done <<<"$tools"
+  pack_check_tool
   data="$(cfg_get ".data[\"$PACK\"]")"
   if [ -n "$data" ]; then
     if [ -d "$data" ]; then report OK "$PACK" "data in $data"; else report WARN "$PACK" "data folder missing: $data" "devkit install $PACK"; fi

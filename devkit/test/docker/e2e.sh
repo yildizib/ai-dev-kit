@@ -29,8 +29,9 @@ check "no devkit home yet" test ! -e "$HOME/.devkit"
 check "no bd" test -z "$(command -v bd || true)"
 
 step "1. install every pack for every agent (real downloads)"
-dk install all --opencode --claude --codex --global --yes
-echo "exit=$?"
+dk install all --opencode --claude --codex --global --yes 2>&1 | tee "$HOME/install.log"
+echo "exit=${PIPESTATUS[0]}"
+check "devkit printed no warnings (a failed setup used to pass unnoticed)" bash -c "! grep -q '^WARN' '$HOME/install.log'"
 echo "--- tools on this box:"
 for t in basic-memory serena bd beads-mcp context-mode rtk; do printf '  %-14s %s\n' "$t" "$(command -v "$t" || echo MISSING)"; done
 check "basic-memory installed" command -v basic-memory

@@ -18,7 +18,7 @@ devkit help | --version
 |---|---|---|---|
 | `basic-memory` | Notes that persist across chats | global | MCP entry; data in `~/.devkit/basic-memory` |
 | `serena` | Symbol-level code navigation and editing | project | MCP entry; data in `~/.devkit/serena` |
-| `ctx` | Keeps large command output out of the chat (Context Mode) | global | runs `context-mode setup` for each agent |
+| `ctx` | Keeps large command output out of the chat (Context Mode) | global | runs `context-mode setup` for each agent; needs Node 24.15 or newer (`doctor` checks) |
 | `rtk` | Condenses terminal output to save tokens | global | tool only, no MCP server |
 | `beads` | Task tracking that lives in the repository | project | MCP entry (`beads-mcp`); `bd init` in the project |
 | `plugins` | The OpenCode (7) and Claude Code (3) plugins from this repository | global | plugin entries, see below |

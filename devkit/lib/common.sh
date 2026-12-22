@@ -115,6 +115,23 @@ pin_suffix() {
 # semver_of text: the first x.y.z in the text, or empty.
 semver_of() { printf '%s' "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true; }
 
+# version_ge a b: true when version a is at least b (x.y.z; missing parts count as 0). No GNU sort -V needed.
+version_ge() {
+  local IFS=. i x y
+  local -a a b
+  read -r -a a <<<"${1#v}"
+  read -r -a b <<<"${2#v}"
+  for i in 0 1 2; do
+    x="${a[$i]:-0}"
+    y="${b[$i]:-0}"
+    x="${x//[!0-9]/}"
+    y="${y//[!0-9]/}"
+    [ "${x:-0}" -gt "${y:-0}" ] && return 0
+    [ "${x:-0}" -lt "${y:-0}" ] && return 1
+  done
+  return 0
+}
+
 # ---- doctor result lines -------------------------------------------------
 JSON_ROWS=""
 JSON_OUT=0

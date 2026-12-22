@@ -14,6 +14,7 @@
 #   pack_project_paths   paths to keep out of git, one per line
 #   pack_project_init <project>
 #   pack_doctor_extra    deep checks
+#   pack_check_tool      doctor rows about what the tool needs from the machine (no agent involved)
 #   pack_check_agent <agent> <scope>   doctor rows for a pack whose agent setup is not an MCP entry
 #   pack_hint            a line shown after install
 
@@ -43,6 +44,7 @@ pack_defaults() {
   pack_project_paths() { :; }
   pack_project_init() { :; }
   pack_doctor_extra() { :; }
+  pack_check_tool() { :; }
   pack_hint() { :; }
 }
 

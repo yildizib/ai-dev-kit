@@ -27,6 +27,9 @@ EOF
   chmod +x "$STUBS/$tool"
 }
 for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm claude; do make_stub "$tool"; done
+# node answers `node -p ...` with $STUB_NODE_VERSION (default: new enough for context-mode)
+printf '#!/bin/sh\necho "${STUB_NODE_VERSION:-24.15.0}"\n' >"$STUBS/node"
+chmod +x "$STUBS/node"
 
 # ---- helpers ------------------------------------------------------------------
 new_env() {
@@ -348,6 +351,26 @@ check "uninstalling the rest removes the record" jq -e '.managed | length == 0' 
 check "and every plugin state" jq -e '(.plugins.opencode // {}) | length == 0' "$DEVKIT_HOME/state.json"
 dk uninstall plugins mask --opencode --yes >"$T/out.txt" 2>&1
 check "uninstalling a plugin the agent does not have is harmless" test -f "$DEVKIT_HOME/state.json"
+
+case_start "ctx needs a recent Node: clear message, no failing setup, doctor shows it"
+export STUB_NODE_VERSION=22.24.0
+dk install ctx --opencode --global >"$T/out.txt" 2>&1
+check "the message names both versions and the fix" grep -q 'needs Node 24.15.0 or newer; this machine has 22.24.0.*nvm install 24' "$T/out.txt"
+check "the agent setup is skipped, not run and failed" bash -c "grep -q 'setup skipped' '$T/out.txt' && ! grep -q 'context-mode setup --agents' '$STUB_LOG'"
+check_not "no cryptic 'setup failed' warning" grep -q 'setup for opencode failed' "$T/out.txt"
+code=0
+dk doctor ctx >"$T/out.txt" 2>&1 || code=$?
+check "doctor warns about the old Node" grep -q 'node 22.24.0 is too old' "$T/out.txt"
+check "doctor exits 1" test "$code" = "1"
+export STUB_NODE_VERSION=24.15.0
+dk install ctx --opencode --global >/dev/null 2>&1
+check "with a new enough Node the setup runs" grep -q 'context-mode setup --agents opencode' "$STUB_LOG"
+check "doctor is happy about Node 24.15.0" bash -c "'$DEVKIT' doctor ctx 2>&1 | grep -q 'node 24.15.0 (context-mode needs'"
+export STUB_NODE_VERSION=24.9.9
+check "24.9.9 is too old (versions compare number by number)" bash -c "'$DEVKIT' doctor ctx 2>&1 | grep -q 'too old'"
+export STUB_NODE_VERSION=24.100.0
+check "24.100.0 is new enough" bash -c "'$DEVKIT' doctor ctx 2>&1 | grep -q 'node 24.100.0 (context-mode needs'"
+unset STUB_NODE_VERSION
 
 case_start "doctor --fix runs the install it suggests and checks again"
 OCD="$XDG_CONFIG_HOME/opencode"
