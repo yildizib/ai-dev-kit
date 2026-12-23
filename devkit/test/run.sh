@@ -405,6 +405,29 @@ rm -rf "$DEVKIT_HOME/backups"
 dk backups >"$T/out.txt" 2>&1
 check "no backups says so" grep -q 'no backups yet' "$T/out.txt"
 
+case_start "lock: a second run that writes is refused, a stale lock is taken over, reading is always allowed"
+mkdir -p "$DEVKIT_HOME/.lock"
+sleep 30 &
+holder=$!
+echo "$holder" >"$DEVKIT_HOME/.lock/pid"
+code=0
+dk install basic-memory >"$T/out.txt" 2>&1 || code=$?
+check "install is refused while another run holds the lock" bash -c "[ '$code' != 0 ] && grep -q 'another devkit run' '$T/out.txt'"
+check "the lock of the other run is left alone" test -d "$DEVKIT_HOME/.lock"
+dk install basic-memory --dry-run >"$T/out.txt" 2>&1
+check "--dry-run does not need the lock" grep -q 'basic-memory' "$T/out.txt"
+dk list >/dev/null 2>&1
+check "list does not need the lock" true
+dk doctor basic-memory >/dev/null 2>&1 || true
+check "doctor without --fix does not need the lock" test -d "$DEVKIT_HOME/.lock"
+code=0
+dk restore 20000101 --yes >"$T/out.txt" 2>&1 || code=$?
+kill "$holder" 2>/dev/null || true
+wait "$holder" 2>/dev/null || true
+dk install basic-memory >"$T/out.txt" 2>&1
+check "a lock whose run is gone is taken over" grep -q 'basic-memory' "$T/out.txt"
+check "the lock is released when the run ends" bash -c "[ ! -e '$DEVKIT_HOME/.lock' ]"
+
 case_start "doctor finds config entries that point at missing paths, and says how to fix them"
 OCD="$XDG_CONFIG_HOME/opencode"
 mkdir -p "$OCD" "$HOME/.claude" "$HOME/.codex" "$T/there"

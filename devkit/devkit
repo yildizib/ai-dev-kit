@@ -17,6 +17,8 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/common.sh"
 # shellcheck source=lib/config.sh
 . "$DEVKIT_ROOT/lib/config.sh"
+# shellcheck source=lib/lock.sh
+. "$DEVKIT_ROOT/lib/lock.sh"
 # shellcheck source=lib/backups.sh
 . "$DEVKIT_ROOT/lib/backups.sh"
 # shellcheck source=lib/agents.sh
@@ -203,6 +205,12 @@ main() {
   if [ -n "$PLUGIN_SKIP" ]; then
     case " $SELECTED " in *" plugins "*) ;; *) die "--skip needs the plugins pack (devkit install plugins --skip a,b)" ;; esac
   fi
+
+  # a run that writes holds the lock; reading commands do not need it
+  case "$command" in
+    install | uninstall | enable | disable) lock_for_change ;;
+    doctor) if [ "$FIX" = "1" ]; then lock_for_change; fi ;;
+  esac
 
   local rc=0
   case "$command" in

@@ -96,6 +96,7 @@ cmd_restore() {
   origin="$(backup_origin "$backup")"
   [ -n "$target" ] || target="$origin"
   [ -n "$target" ] || die "$(basename "$backup") has no recorded original path; say where to put it: --to <path>"
+  lock_for_change
   info "restore  $(basename "$backup") -> $target"
   if ! is_dry && [ -f "$target" ] && ! confirm "Replace $target with this backup? (the current file is backed up first)"; then
     die "not restored (use --yes to skip the question)"

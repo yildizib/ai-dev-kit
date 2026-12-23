@@ -122,6 +122,10 @@ Only absolute paths count (`/...`, `~/...`, `file://...`). A bare command such a
 
 `devkit install plugins <name> --claude --migrate` also replaces a Claude Code marketplace with the same name that comes from somewhere else (an old folder, GitHub) by the devkit copy. Without `--migrate` devkit only warns.
 
+## Running twice at once
+
+Commands that write (`install`, `uninstall`, `enable`, `disable`, `restore`, `doctor --fix`) hold a lock folder, `~/.devkit/.lock`, while they run. A second one refuses to start and tells you which process holds it. If that process is gone (a crash), the next run takes the lock over. `--dry-run`, `list`, `backups` and `doctor` without `--fix` never wait for it.
+
 ## backups and restore
 
 ```
