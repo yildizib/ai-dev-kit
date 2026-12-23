@@ -122,6 +122,15 @@ Only absolute paths count (`/...`, `~/...`, `file://...`). A bare command such a
 
 `devkit install plugins <name> --claude --migrate` also replaces a Claude Code marketplace with the same name that comes from somewhere else (an old folder, GitHub) by the devkit copy. Without `--migrate` devkit only warns.
 
+## backups and restore
+
+```
+devkit backups [list] [--json]
+devkit restore <backup | timestamp | original path> [--to <path>] [--yes] [--dry-run]
+```
+
+Before devkit changes a file (an agent's config, a settings file) it copies the old one to `~/.devkit/backups/<timestamp>-<name>` and records where it came from. `devkit backups` lists them. `devkit restore` puts one back: name the backup file, a timestamp prefix (`20261223-1015`), or the original path (the newest backup of that file). It asks first, and backs up the file it replaces, so a restore can be undone. Backups made by older devkit versions have no recorded origin; give `--to <path>` for those. devkit keeps the newest 10 backups per file.
+
 ## list
 
 `devkit list` shows each pack with its state (`ok`, `missing`), scope, number of agent entries and description. `--json` for scripts.

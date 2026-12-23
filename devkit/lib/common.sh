@@ -66,18 +66,31 @@ confirm() {
   case "$reply" in y | Y | yes | YES) return 0 ;; *) return 1 ;; esac
 }
 
-# backup_file path: timestamped copy under <devkit home>/backups. No-op for missing files.
+# backup_file path: timestamped copy under <devkit home>/backups, with the original path recorded next to it
+# (so `devkit restore` knows where it goes). Keeps the newest few per file. No-op for missing files.
 backup_file() {
-  local file="$1" dir stamp
+  local file="$1" dir stamp name n=0 dest last rest
   [ -f "$file" ] || return 0
   dir="$(devkit_home)/backups"
   stamp="$(date +%Y%m%d-%H%M%S)"
+  name="$stamp-$(basename "$file")"
   if is_dry; then
-    plan "backup $file -> $dir/$stamp-$(basename "$file")"
+    plan "backup $file -> $dir/$name"
     return 0
   fi
   mkdir -p "$dir"
-  cp -p "$file" "$dir/$stamp-$(basename "$file")"
+  dest="$dir/$name"
+  # Two backups in the same second get a counter (.001, .002 ...) that sorts after the one before it.
+  # Look at the newest backup, not at free names: pruning frees old names and would break the order.
+  last="$(find "$dir" -maxdepth 1 -type f ! -name '*.origin' -print | sed 's|.*/||' | sort | tail -n 1)"
+  if [ "${last:0:15}" = "$stamp" ]; then
+    rest="${last:15}"
+    case "$rest" in .*) n=$((10#${rest:1:3} + 1)) ;; *) n=1 ;; esac
+    dest="$dir/$stamp.$(printf %03d "$n")-$(basename "$file")"
+  fi
+  cp -p "$file" "$dest"
+  printf '%s\n' "$file" >"$dest.origin"
+  backups_prune "$file"
 }
 
 # version_of cmd: first line of "<cmd> --version", or empty.

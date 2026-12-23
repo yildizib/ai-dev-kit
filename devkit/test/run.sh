@@ -372,6 +372,39 @@ export STUB_NODE_VERSION=24.100.0
 check "24.100.0 is new enough" bash -c "'$DEVKIT' doctor ctx 2>&1 | grep -q 'node 24.100.0 (context-mode needs'"
 unset STUB_NODE_VERSION
 
+case_start "backups: listed, restored, and only the newest 10 per file are kept"
+BF="$T/bk/settings.json"
+mkdir -p "$T/bk"
+rm -rf "$DEVKIT_HOME/backups"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
+  printf '{"v":%s}\n' "$i" >"$BF"
+  # shellcheck source=/dev/null
+  (. "$ROOT/lib/common.sh" && . "$ROOT/lib/backups.sh" && backup_file "$BF")
+done
+check "13 backups in the same second do not overwrite each other, and 10 are kept" bash -c "[ \"\$(ls '$DEVKIT_HOME/backups' | grep -vc origin)\" = 10 ]"
+dk backups >"$T/out.txt" 2>&1
+check "list names the original file" grep -q "$BF" "$T/out.txt"
+dk backups list --json >"$T/out.json" 2>&1
+check "list --json has 10 rows" jq -e 'length == 10 and (.[0].original | endswith("settings.json"))' "$T/out.json"
+newest="$(find "$DEVKIT_HOME/backups" -type f ! -name '*.origin' | sort | tail -n 1)"
+check "the oldest 3 were pruned (the newest backup holds v13)" grep -q '"v":13' "$newest"
+oldest="$(find "$DEVKIT_HOME/backups" -type f ! -name '*.origin' | sort | head -n 1)"
+check "the oldest kept backup holds v4" grep -q '"v":4' "$oldest"
+printf '{"v":"broken"}\n' >"$BF"
+dk restore "$BF" --yes >"$T/out.txt" 2>&1
+check "restore by original path puts back the newest backup" grep -q '"v":13' "$BF"
+dk restore "$BF" --dry-run >/dev/null 2>&1
+check "restore --dry-run changes nothing" grep -q '"v":13' "$BF"
+name="$(dk backups list --json 2>/dev/null | jq -r '.[0].backup')"
+dk restore "$name" --to "$T/bk/other.json" --yes >/dev/null 2>&1
+check "restore by name with --to writes elsewhere" test -f "$T/bk/other.json"
+code=0
+dk restore 19990101 --yes >"$T/out.txt" 2>&1 || code=$?
+check "an unknown reference fails with a hint" bash -c "[ '$code' != 0 ] && grep -q 'devkit backups list' '$T/out.txt'"
+rm -rf "$DEVKIT_HOME/backups"
+dk backups >"$T/out.txt" 2>&1
+check "no backups says so" grep -q 'no backups yet' "$T/out.txt"
+
 case_start "doctor finds config entries that point at missing paths, and says how to fix them"
 OCD="$XDG_CONFIG_HOME/opencode"
 mkdir -p "$OCD" "$HOME/.claude" "$HOME/.codex" "$T/there"

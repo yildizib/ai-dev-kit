@@ -17,6 +17,8 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/common.sh"
 # shellcheck source=lib/config.sh
 . "$DEVKIT_ROOT/lib/config.sh"
+# shellcheck source=lib/backups.sh
+. "$DEVKIT_ROOT/lib/backups.sh"
 # shellcheck source=lib/agents.sh
 . "$DEVKIT_ROOT/lib/agents.sh"
 # shellcheck source=lib/gitignore.sh
@@ -39,6 +41,8 @@ Usage:
   devkit disable   plugins <plugin>... | all  [agent flags]
   devkit doctor    [<pack>...]      [flags]   (no pack: also checks the agent configs for missing paths)
   devkit list      [plugins] [--json]
+  devkit backups   [list] [--json]
+  devkit restore   <backup|timestamp|original path> [--to <path>] [--yes] [--dry-run]
 
 Packs: $PACKS
 Plugins: $(pack_load plugins && plugin_names_all | sed 's/ *$//')
@@ -84,6 +88,10 @@ main() {
       exit 0
       ;;
     install | uninstall | enable | disable | doctor | list) ;;
+    backups | restore)
+      cmd_backups "$command" "$@"
+      exit 0
+      ;;
     *) die "unknown command: $command (try: devkit help)" ;;
   esac
 
