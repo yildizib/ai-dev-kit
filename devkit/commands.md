@@ -209,6 +209,8 @@ bash devkit/test/sandbox.sh                  # the real-install test on this mac
 | When | What |
 |---|---|
 | Pull request to `develop` or `main` | Linux `qa` for the parts the change touches (`ci-parts.sh`). A docs-only change runs the repository checks only. |
-| Push to `main` (a release) or a manual run | Everything: Linux `qa`, `e2e` and `existing`, and on macOS the unit tests under bash 3.2, shellcheck and a real install in the sandbox. |
+| Push to `main` (a release) or a manual run | Everything on Linux: `qa`, `e2e` and `existing`. |
 
 The job `ci ok` is the one to require in branch protection: it passes when every job passed or was skipped on purpose. A plugin with no checks in `qa.sh` fails the run, so none goes untested.
+
+There is no macOS job: GitHub has few macOS arm64 runners and the job often waited 15 minutes for one and was cancelled. Before a release, run the macOS checks by hand: `bash devkit/test/sandbox.sh` and `PATH="/bin:$PATH" /bin/bash devkit/test/run.sh` (macOS ships bash 3.2).
