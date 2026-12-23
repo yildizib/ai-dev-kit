@@ -1,4 +1,4 @@
-import type { Status } from '../types'
+import type { Status } from './task-core/types.ts'
 
 /** Soft pill fills with dark ink, so they read on a light and a dark theme. */
 export const STAGE: Record<Status, { fill: string; ink: string; dot: string }> = {

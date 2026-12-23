@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readClaudeUsage, saveClaudeUsage } from "./claude.ts"
+import { statusDirectory, statusLine } from "./claude-line.ts"
 import { currentClaudeUsage, queryClaudeUsage } from "./claude-live.ts"
 import { contextStats, countdown, fromHeaders, fromUsage, sessionUsage, tokens, percent, weeklyMeter } from "./usage.ts"
 import { setLang } from "./i18n.js"
@@ -154,4 +155,26 @@ test("session tokens exclude other providers and separate cache reads", () => {
 test("countdown rounds up minutes and never goes negative", () => {
   assert.equal(countdown(86399999), "1d 0h")
   assert.equal(countdown(-10), "0m")
+})
+
+test("the Claude status line joins model, context, quota and branch, and leaves out what is missing", () => {
+  const input = {
+    model: { display_name: "Opus" },
+    context_window: { used_percentage: 8.4 },
+    rate_limits: { five_hour: { used_percentage: 23.5 }, seven_day: { used_percentage: 41.2 } },
+  }
+  assert.equal(statusLine(input, "main"), "[Opus] ctx 8% | 5h 24% | 7d 41% | main")
+  assert.equal(statusLine(input), "[Opus] ctx 8% | 5h 24% | 7d 41%")
+  // no quota (an API key, or before the first reply) and no branch
+  assert.equal(statusLine({ model: { display_name: "Opus" }, context_window: { used_percentage: null } }), "[Opus]")
+  assert.equal(statusLine({}, "dev"), "dev")
+  assert.equal(statusLine({}), "")
+  // values out of range or of the wrong type are clamped or dropped
+  assert.equal(statusLine({ context_window: { used_percentage: 140 }, rate_limits: { five_hour: { used_percentage: "x" } } }), "ctx 100%")
+})
+
+test("the status line reads the folder from workspace.current_dir, then cwd", () => {
+  assert.equal(statusDirectory({ workspace: { current_dir: "/a" }, cwd: "/b" }), "/a")
+  assert.equal(statusDirectory({ cwd: "/b" }), "/b")
+  assert.equal(statusDirectory({ workspace: { current_dir: "" } }), undefined)
 })

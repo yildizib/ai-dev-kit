@@ -5,7 +5,7 @@ description: Use when a plan has been agreed or you are about to start, finish o
 
 # Task tracking
 
-The task-tracker plugin keeps a local task list (`.claude/tasks.json`) that the person watches live in the "Tasks" pane. You keep it true with the `task_*` tools (`mcp__task-tracker__task_create`, `task_update`, `task_list`, `task_label`). Nothing here talks to GitHub: links are plain data you attach.
+The task-tracker plugin keeps a local task list (`.devkit/tasks.json`, shared with OpenCode and Codex) that the person watches live in the "Tasks" pane. You keep it true with the `task_*` tools (`mcp__task-tracker__task_create`, `task_update`, `task_list`, `task_label`). Nothing here talks to GitHub: links are plain data you attach.
 
 ## Shape
 

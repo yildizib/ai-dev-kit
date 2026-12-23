@@ -1,6 +1,7 @@
 # A clean Linux box for trying devkit and running every check: bash, jq, git, curl, node/npm and uv,
 # shellcheck and shfmt, OpenCode v2 and the Claude Code CLI. No Homebrew, a normal user.
-FROM node:22-bookworm-slim
+# Node 24: context-mode needs 24.15 or newer (the unit tests cover the older-Node message).
+FROM node:24-bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash jq git curl ca-certificates perl python3 procps tmux shellcheck shfmt \
  && rm -rf /var/lib/apt/lists/*

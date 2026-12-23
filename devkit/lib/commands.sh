@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The commands: install, uninstall, doctor, list.
+# The commands: install, uninstall, enable, disable, doctor, list.
 # Flags arrive as globals set by the entry script:
 #   AGENTS (space list), GLOBAL (0/1), PROJECT (absolute path or empty), DRY_RUN, YES,
-#   DEEP, FORCE, KEEP_TOOL, MIGRATE.
+#   DEEP, FORCE, KEEP_TOOL, MIGRATE, PLUGIN_NAMES and PLUGIN_SKIP (space lists, see packs/plugins.sh).
 
 # scopes_for_pack: "global", "project", both, or "none" when a project pack has no scope given.
 scopes_for_pack() {
@@ -57,22 +57,43 @@ probe() {
 pack_version() { probe "$1" --version 2>/dev/null | head -n 1 || true; }
 
 # ---- install ---------------------------------------------------------------
+# should_install tool: the tool is missing, or --update was given and its version is not the tested one.
+should_install() {
+  local path want got
+  path="$(locate "$1")"
+  [ -n "$path" ] || return 0
+  [ "$UPDATE" = "1" ] || return 1
+  want="$(pinned_version "$1")"
+  got="$(semver_of "$(pack_version "$path")")"
+  [ -n "$want" ] && [ -n "$got" ] && [ "$want" != "$got" ]
+}
+
 install_tool() {
   local tool bin path
   bin="$(pack_main_tool)"
   [ -n "$bin" ] || return 0 # a pack without a tool (plugins)
-  if [ -n "$bin" ] && [ -n "$(locate "$bin")" ]; then
-    ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
-  else
-    info "$PACK  installing $bin"
+  local installed_now=0
+  if should_install "$bin"; then
+    info "$PACK  installing $bin $(pinned_version "$bin")"
     pack_install_tool
+    installed_now=1
+  else
+    ok "$PACK  $bin already installed ($(pack_version "$(locate "$bin")"))"
   fi
   local tools
   tools="$(pack_tools)"
   while IFS= read -r tool; do
     [ -n "$tool" ] || continue
     path="$(locate "$tool")"
-    if [ -n "$path" ]; then cfg_set_tool "$tool" "$path"; elif ! is_dry; then warn "$PACK  $tool not found on PATH after install"; fi
+    if [ -n "$path" ]; then
+      cfg_set_tool "$tool" "$path"
+      # A package manager can report success and still leave a tool that cannot start (a blocked install script, a missing wheel).
+      if [ "$installed_now" = "1" ] && ! is_dry && ! probe "$path" --version >/dev/null 2>&1 && ! probe "$path" --help >/dev/null 2>&1; then
+        warn "$PACK  $tool was installed but does not start ($path); run it by hand to see why"
+      fi
+    elif ! is_dry; then
+      warn "$PACK  $tool not found on PATH after install"
+    fi
   done <<<"$tools"
 }
 
@@ -190,10 +211,13 @@ uninstall_pack() {
     if [ -z "$PROJECT" ] && [ "$GLOBAL" = "1" ] && [ "$scope" != "global" ]; then continue; fi
     if [ "$file" = "-" ]; then
       # stdin of the tool must not be the entry list this loop is reading
-      pack_unconfigure_agent "$agent" "$scope" "$project" </dev/null || true
+      local rc=0
+      pack_unconfigure_agent "$agent" "$scope" "$project" </dev/null || rc=$?
+      [ "$rc" != "3" ] || continue # the pack had nothing to remove for this agent
     else
       agent_unset_mcp "$agent" "$file" "$name" </dev/null
     fi
+    if pack_partial "$agent"; then continue; fi # part of the setup is still there: keep the record
     state_remove "$PACK" "$agent" "$scope" "$project" "$name"
     if is_dry; then plan "$PACK  $agent: would remove $name"; else ok "$PACK  removed $name from $agent ($scope)"; fi
   done <<<"$entries"
@@ -201,7 +225,7 @@ uninstall_pack() {
   local data
   data="$(cfg_get ".data[\"$PACK\"]")"
   [ -n "$data" ] && info "$PACK  data kept in $data (delete it yourself if you no longer need it)"
-  if [ "$KEEP_TOOL" != "1" ] && [ -z "$AGENTS" ] && [ -z "$PROJECT" ]; then
+  if [ "$KEEP_TOOL" != "1" ] && [ -z "$AGENTS" ] && [ -z "$PROJECT" ] && [ -z "$PLUGIN_NAMES" ]; then
     if confirm "Remove the $PACK tools too?"; then
       pack_uninstall_tool
       cfg_unset_pack "$PACK"
@@ -224,6 +248,17 @@ cmd_uninstall() {
   return 0
 }
 
+# ---- enable / disable plugins ------------------------------------------------
+# cmd_toggle verb: devkit enable|disable plugins <name>... | all
+cmd_toggle() {
+  command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
+  ensure_home
+  pack_load plugins
+  plugins_toggle "$1"
+  is_dry && info "" && info "Dry run: nothing was changed."
+  return 0
+}
+
 # ---- doctor ------------------------------------------------------------------
 # with_timeout seconds cmd...: runs a command, giving up after the time when perl is available.
 with_timeout() {
@@ -233,7 +268,7 @@ with_timeout() {
 }
 
 doctor_pack() {
-  local tool path recorded data legacy agent scope project file name want tools entries paths p probe
+  local tool path recorded data legacy agent scope project file name want tools entries paths p probe shown got tested
   tools="$(pack_tools)"
   while IFS= read -r tool; do
     [ -n "$tool" ] || continue
@@ -242,7 +277,13 @@ doctor_pack() {
     if [ -z "$path" ]; then
       report FAIL "$PACK" "$tool not found" "devkit install $PACK"
     else
-      report OK "$PACK" "$tool $(pack_version "$path")"
+      shown="$(pack_version "$path")"
+      report OK "$PACK" "$tool $shown"
+      got="$(semver_of "$shown")"
+      tested="$(tested_version "$tool")"
+      if [ -n "$got" ] && [ -n "$tested" ] && [ "$got" != "$tested" ]; then
+        report WARN "$PACK" "$tool $got is not the tested version $tested" "devkit install $PACK --update"
+      fi
       if [ -z "$recorded" ]; then
         report WARN "$PACK" "$tool path not recorded in config.json" "devkit install $PACK"
       elif [ ! -x "$recorded" ]; then
@@ -253,6 +294,7 @@ doctor_pack() {
       fi
     fi
   done <<<"$tools"
+  pack_check_tool
   data="$(cfg_get ".data[\"$PACK\"]")"
   if [ -n "$data" ]; then
     if [ -d "$data" ]; then report OK "$PACK" "data in $data"; else report WARN "$PACK" "data folder missing: $data" "devkit install $PACK"; fi
@@ -316,6 +358,7 @@ doctor_all() {
     pack_load "$p"
     doctor_pack
   done
+  if [ "$CHECK_PATHS" = "1" ]; then doctor_paths; fi
 }
 
 # doctor_fix: runs the "devkit install ..." hints doctor printed, once each. Other hints stay manual.
@@ -370,6 +413,11 @@ cmd_doctor() {
 # ---- list --------------------------------------------------------------------
 cmd_list() {
   command -v jq >/dev/null 2>&1 || die "jq is required (brew install jq)"
+  if [ "$SELECTED" = "plugins" ]; then # devkit list plugins: one row per plugin and agent
+    pack_load plugins
+    plugins_list
+    return 0
+  fi
   local p tool path n rows=""
   for p in $PACKS; do
     pack_load "$p"

@@ -9,7 +9,7 @@ A local-first task tracker for Claude Code. After you and the AI agree on a plan
 - **Details:** description, note (for example why it is blocked), links to issues and pull requests, colour-coded labels, dates (created, started, updated, completed) and a short history of who changed what (AI or you).
 - **Search and filters** over titles, descriptions, labels and links; filter by status or label.
 - **A skill** (`task-tracking`) that tells the AI when to create and update tasks.
-- No account, no server: tasks are a JSON file in your project, `.claude/tasks.json` (keep it out of git).
+- No account, no server: tasks are a JSON file in your project, `.devkit/tasks.json` (the folder ignores itself in git; shared with the OpenCode and Codex task trackers; an older `.claude/tasks.json` is moved there on first use).
 
 ## Where you see it
 

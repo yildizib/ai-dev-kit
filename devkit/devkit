@@ -17,6 +17,14 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/common.sh"
 # shellcheck source=lib/config.sh
 . "$DEVKIT_ROOT/lib/config.sh"
+# shellcheck source=lib/statusline.sh
+. "$DEVKIT_ROOT/lib/statusline.sh"
+# shellcheck source=lib/lock.sh
+. "$DEVKIT_ROOT/lib/lock.sh"
+# shellcheck source=lib/selfupdate.sh
+. "$DEVKIT_ROOT/lib/selfupdate.sh"
+# shellcheck source=lib/backups.sh
+. "$DEVKIT_ROOT/lib/backups.sh"
 # shellcheck source=lib/agents.sh
 . "$DEVKIT_ROOT/lib/agents.sh"
 # shellcheck source=lib/gitignore.sh
@@ -25,6 +33,8 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/packs.sh"
 # shellcheck source=lib/commands.sh
 . "$DEVKIT_ROOT/lib/commands.sh"
+# shellcheck source=lib/paths.sh
+. "$DEVKIT_ROOT/lib/paths.sh"
 
 usage() {
   cat <<EOF
@@ -33,10 +43,17 @@ devkit $DEVKIT_VERSION
 Usage:
   devkit install   <pack>... | all  [flags]
   devkit uninstall <pack>... | all  [flags]
-  devkit doctor    [<pack>...]      [flags]
-  devkit list      [--json]
+  devkit enable    plugins <plugin>... | all  [agent flags]
+  devkit disable   plugins <plugin>... | all  [agent flags]
+  devkit doctor    [<pack>...]      [flags]   (no pack: also checks the agent configs for missing paths)
+  devkit list      [plugins] [--json]
+  devkit self-update [<tag>] [--check] [--dry-run]   (installed with install.sh: update to the newest release)
+  devkit backups   [list] [--json]
+  devkit restore   <backup|timestamp|original path> [--to <path>] [--yes] [--dry-run]
 
 Packs: $PACKS
+Plugins: $(pack_load plugins && plugin_names_all | sed 's/ *$//')
+  Any command that takes "plugins" also takes plugin names: devkit install plugins token-saver --claude
 
 Where to configure:
   --opencode --claude --codex   agents to write MCP entries for (none: install the tool only)
@@ -48,6 +65,9 @@ Other flags:
   --yes, -y     do not ask
   --force       replace an MCP entry that devkit did not write
   --migrate     copy existing tool data into ~/.devkit (originals stay)
+  --latest      install the newest version of a tool instead of the tested one
+  --update      install: reinstall a tool whose version differs from the tested one
+  --skip a,b    install: leave these plugins out (they stay out until you name them)
   --keep-tool   uninstall: remove the agent config only
   --lang en|tr  language for devkit's plugins
   --deep        doctor: also start the tools
@@ -74,7 +94,15 @@ main() {
       echo "devkit $DEVKIT_VERSION"
       exit 0
       ;;
-    install | uninstall | doctor | list) ;;
+    install | uninstall | enable | disable | doctor | list) ;;
+    self-update)
+      cmd_self_update "$@"
+      exit 0
+      ;;
+    backups | restore)
+      cmd_backups "$command" "$@"
+      exit 0
+      ;;
     *) die "unknown command: $command (try: devkit help)" ;;
   esac
 
@@ -86,8 +114,13 @@ main() {
   FORCE=0
   KEEP_TOOL=0
   MIGRATE=0
+  LATEST=0
+  UPDATE=0
   LANG_OPT=""
-  local requested="" all=0 arg
+  CHECK_PATHS=0   # doctor: also look for config entries that point at missing paths
+  PLUGIN_NAMES="" # plugin names given on the command line
+  PLUGIN_SKIP=""  # --skip
+  local requested="" all=0 arg others="" skip=""
   while [ $# -gt 0 ]; do
     arg="$1"
     case "$arg" in
@@ -105,6 +138,8 @@ main() {
       --yes | -y) YES=1 ;;
       --force) FORCE=1 ;;
       --migrate) MIGRATE=1 ;;
+      --latest) LATEST=1 ;;
+      --update) UPDATE=1 ;;
       --keep-tool) KEEP_TOOL=1 ;;
       --deep) DEEP=1 ;;
       --fix) FIX=1 ;;
@@ -115,21 +150,47 @@ main() {
         LANG_OPT="$1"
         ;;
       --lang=*) LANG_OPT="${arg#--lang=}" ;;
+      --skip)
+        shift
+        [ $# -gt 0 ] || die "--skip needs plugin names (a,b)"
+        skip="$skip,$1"
+        ;;
+      --skip=*) skip="$skip,${arg#--skip=}" ;;
       -h | --help)
         usage
         exit 0
         ;;
       all) all=1 ;;
       -*) die "unknown flag: $arg" ;;
+      plugin) requested="$requested plugins" ;;
       *)
-        pack_valid "$arg" || die "unknown pack: $arg (packs: $PACKS)"
-        requested="$requested $arg"
+        # a pack, or the name of a plugin (checked below, once the plugin list is known)
+        if pack_valid "$arg"; then requested="$requested $arg"; else others="$others $arg"; fi
         ;;
     esac
     shift
   done
   AGENTS="${AGENTS# }"
   case "${LANG_OPT:-en}" in en | tr) ;; *) die "--lang supports en or tr" ;; esac
+
+  if [ -n "$others" ]; then
+    pack_load plugins
+    for arg in $others; do
+      plugin_known "$arg" || die "unknown pack or plugin: $arg (packs: $PACKS; plugins: $(plugin_names_all))"
+    done
+    [ "$all" = "0" ] || die "'all' cannot be combined with plugin names"
+    PLUGIN_NAMES="${others# }"
+    case " $requested " in *" plugins "*) ;; *) requested="$requested plugins" ;; esac
+  fi
+  if [ -n "$skip" ]; then
+    [ "$command" = "install" ] || die "--skip works with install only"
+    pack_load plugins
+    for arg in $(printf '%s' "$skip" | tr ',' ' '); do
+      plugin_known "$arg" || die "--skip: unknown plugin $arg (plugins: $(plugin_names_all))"
+      PLUGIN_SKIP="$PLUGIN_SKIP $arg"
+    done
+    PLUGIN_SKIP="${PLUGIN_SKIP# }"
+  fi
 
   if [ -n "$PROJECT" ]; then
     [ -d "$PROJECT" ] || die "project folder not found: $PROJECT"
@@ -141,12 +202,30 @@ main() {
   case "$command" in
     install | uninstall) [ -n "$SELECTED" ] || die "$command needs a pack name or 'all'" ;;
     doctor | list) [ -n "$SELECTED" ] || SELECTED="$PACKS" ;;
+    enable | disable)
+      [ -z "$PROJECT" ] || die "plugins are set up for your user; --project does not apply to $command"
+      [ -n "$PLUGIN_NAMES" ] || [ "$all" = "1" ] || die "$command needs plugin names or 'all' (see: devkit list plugins)"
+      for arg in $requested; do [ "$arg" = "plugins" ] || die "$command works on plugins only, not $arg"; done
+      SELECTED="plugins"
+      ;;
+  esac
+  # a full doctor (no pack named, or "all") also checks the agents' files for missing paths
+  if [ "$command" = "doctor" ] && { [ -z "$requested" ] || [ "$all" = "1" ]; }; then CHECK_PATHS=1; fi
+  if [ -n "$PLUGIN_SKIP" ]; then
+    case " $SELECTED " in *" plugins "*) ;; *) die "--skip needs the plugins pack (devkit install plugins --skip a,b)" ;; esac
+  fi
+
+  # a run that writes holds the lock; reading commands do not need it
+  case "$command" in
+    install | uninstall | enable | disable) lock_for_change ;;
+    doctor) if [ "$FIX" = "1" ]; then lock_for_change; fi ;;
   esac
 
   local rc=0
   case "$command" in
     install) cmd_install || rc=$? ;;
     uninstall) cmd_uninstall || rc=$? ;;
+    enable | disable) cmd_toggle "$command" || rc=$? ;;
     doctor) cmd_doctor || rc=$? ;;
     list) cmd_list || rc=$? ;;
   esac

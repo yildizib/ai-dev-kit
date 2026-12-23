@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "task-tracker": {
+      "command": "node",
+      "args": ["./server.ts"]
+    }
+  }
+}

@@ -1,33 +1,33 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
-import type { Data, Status, Task, UiState } from '../types'
+import type { Data, Status, Task, UiState } from './task-core/types.ts'
 import {
   STATUSES,
   changedAt,
   colorOf,
   counts,
-  createTasks,
   emptyData,
   foundTasks,
   initialUi,
   isFiltering,
   isStatus,
-  listText,
   normalise,
   progress,
   recentTasks,
-  setLabelColor,
   updateTask,
   visibleRows,
-} from './model'
-import type { NewTask, Outcome, Patch } from './model'
+} from './task-core/model.ts'
+import { TOOLS, runTool } from './task-core/tools.ts'
+import type { ToolName } from './task-core/tools.ts'
 import { STAGE, chevron, mark, mix, pill, short, stamp, took } from './look'
 import { setLang, t as tl } from './i18n'
 
 const PLUGIN = 'task-tracker'
 const PANE = 'tasks'
-const FILE = '.claude/tasks.json'
+const FILE = '.devkit/tasks.json'
+// Where earlier versions kept the tasks: moved to FILE on first read.
+const OLD_FILE = '.claude/tasks.json'
 const RECENT = 'recent'
 const OTHER = 'other'
 /** Most rows of Recent on the front page. */
@@ -54,60 +54,34 @@ const GUIDE = [
   '- Reuse existing labels (task_list shows them on tasks); write titles in the language the user uses.',
 ].join('\n')
 
-const text = (v: unknown): string | undefined =>
-  typeof v === 'string' ? v : undefined
-
-const strings = (v: unknown): string[] | undefined =>
-  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined
-
-function newTask(v: unknown): NewTask | undefined {
-  if (typeof v !== 'object' || v === null) return undefined
-  const o = v as Record<string, unknown>
-  const title = text(o.title)
-  if (title === undefined) return undefined
-  return {
-    title,
-    description: text(o.description),
-    labels: strings(o.labels),
-    status: isStatus(o.status) ? o.status : undefined,
-    links: o.links,
-  }
-}
-
-const TASK_PROPS = {
-  title: { type: 'string' },
-  description: { type: 'string' },
-  labels: { type: 'array', items: { type: 'string' } },
-  status: { type: 'string', enum: [...STATUSES] },
-  links: {
-    type: 'array',
-    items: {
-      type: 'object',
-      properties: {
-        kind: { type: 'string', enum: ['issue', 'pr', 'doc', 'other'] },
-        url: { type: 'string' },
-        title: { type: 'string' },
-      },
-      required: ['url'],
-    },
-  },
-}
-
-// ---- persistence: .claude/tasks.json is the truth, the atom is its mirror
+// ---- persistence: .devkit/tasks.json is the truth, the atom is its mirror
 
 // Each project has its own file, under its root: a shell `cd` moves the
 // working directory, never the root.
 const statusLabel = (status: Status): string => tl(`status.${status}` as const)
 const fileOf = async ($: D): Promise<string> => `${await $.session.root()}/${FILE}`
 
-async function load($: D): Promise<Data> {
-  let raw: string
+const notFound = (err: unknown): boolean =>
+  /ENOENT|no such file|not found/i.test(String((err as { message?: unknown })?.message ?? err))
+
+async function readTasksFile($: D, path: string): Promise<string | undefined> {
   try {
-    raw = await $.fs.read(await fileOf($))
+    return await $.fs.read(path)
   } catch (err) {
-    const message = String((err as { message?: unknown })?.message ?? err)
-    if (/ENOENT|no such file|not found/i.test(message)) return emptyData()
+    if (notFound(err)) return undefined
     throw err
+  }
+}
+
+async function load($: D): Promise<Data> {
+  const root = await $.session.root()
+  let raw = await readTasksFile($, `${root}/${FILE}`)
+  if (raw === undefined) {
+    // First run after the move: take the old file over, then drop it.
+    raw = await readTasksFile($, `${root}/${OLD_FILE}`)
+    if (raw === undefined) return emptyData()
+    await $.fs.write(`${root}/${FILE}`, raw)
+    await $.fs.remove(`${root}/${OLD_FILE}`).catch(() => undefined)
   }
   if (raw.trim() === '') return emptyData()
   try {
@@ -123,6 +97,8 @@ async function sync($: D): Promise<Data> {
   return loaded
 }
 
+type Outcome<T> = ({ error?: undefined; data: Data } & T) | { error: string }
+
 let queue: Promise<unknown> = Promise.resolve()
 
 function mutate<T>(
@@ -134,12 +110,29 @@ function mutate<T>(
     const out = change(current)
     if (out.error !== undefined) return out
     await $.fs.write(await fileOf($), `${JSON.stringify(out.data, null, 2)}\n`)
+    // the folder ignores itself, so the tasks never reach git
+    await $.fs.write(`${await $.session.root()}/.devkit/.gitignore`, '*\n', { ifVersion: 0 }).catch(() => undefined)
     await update($, dataAtom, () => out.data)
     return out
   }
   const result = queue.then(run, run)
   queue = result.catch(() => undefined)
   return result
+}
+
+const done = (message: string) => ({
+  result: message,
+  content: [{ type: 'text' as const, text: message }],
+})
+
+// A tool that changes tasks: the shared core decides, this writes the file and refreshes the pane.
+async function change($: D, name: ToolName, e: unknown) {
+  const out = await mutate<{ text: string }>($, d => {
+    const result = runTool(d, name, e, 'ai')
+    return result.error !== undefined ? { error: result.error } : { data: result.data ?? d, text: result.text }
+  })
+  if (out.error !== undefined) return { deny: out.error }
+  return done(out.text)
 }
 
 export const register: Register = (on, options) => {
@@ -152,74 +145,16 @@ export const register: Register = (on, options) => {
       description: tl('cmd.board'),
     })
 
-    await $.tool.register({
-      name: 'task_create',
-      title: 'Create task',
-      isDeferred: false,
-      description:
-        'Create a task, or an epic with subtasks in one call. A top-level task becomes an epic once it has subtasks. Only two levels exist: give `parent` (an existing top-level task id) to add one subtask, or `subtasks` to create several under the new task. Call this right after you produce a plan. Labels you name that do not exist are created with a color.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          ...TASK_PROPS,
-          parent: { type: 'string', description: 'Id of a top-level task, e.g. T-3' },
-          subtasks: {
-            type: 'array',
-            items: { type: 'object', properties: TASK_PROPS, required: ['title'] },
-          },
-        },
-        required: ['title'],
-      },
-    })
-    await $.tool.register({
-      name: 'task_update',
-      title: 'Update task',
-      isDeferred: false,
-      description:
-        'Update a task by id: status (created, in_progress, blocked, completed, cancelled), title, description, note (e.g. why blocked), labels (replaces the list) and add_links (issue/PR/doc URLs you actually have). Set in_progress when you start a task and completed when it is done.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          status: TASK_PROPS.status,
-          title: TASK_PROPS.title,
-          description: TASK_PROPS.description,
-          note: { type: 'string' },
-          labels: TASK_PROPS.labels,
-          add_links: TASK_PROPS.links,
-        },
-        required: ['id'],
-      },
-    })
-    await $.tool.register({
-      name: 'task_list',
-      title: 'List tasks',
-      isDeferred: false,
-      isReadOnly: true,
-      description:
-        'List tasks (one line each), optionally filtered by status, label, parent or a search query; with `id` it returns the full record of one task.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          id: { type: 'string' },
-          status: TASK_PROPS.status,
-          label: { type: 'string' },
-          parent: { type: 'string' },
-          query: { type: 'string' },
-        },
-      },
-    })
-    await $.tool.register({
-      name: 'task_label',
-      title: 'Set label color',
-      description:
-        'Create a label or change its color. Color is one of red, orange, yellow, green, blue, purple, pink, gray, or #rrggbb.',
-      inputSchema: {
-        type: 'object',
-        properties: { name: { type: 'string' }, color: { type: 'string' } },
-        required: ['name', 'color'],
-      },
-    })
+    for (const tool of TOOLS) {
+      await $.tool.register({
+        name: tool.name,
+        title: tool.title,
+        isDeferred: false,
+        ...(tool.readOnly ? { isReadOnly: true } : {}),
+        description: tool.description,
+        inputSchema: tool.inputSchema as never,
+      })
+    }
 
     try {
       const loaded = await sync($)
@@ -247,81 +182,17 @@ export const register: Register = (on, options) => {
 
   // ---- the model's side: tools
 
-  const done = (message: string) => ({
-    result: message,
-    content: [{ type: 'text' as const, text: message }],
-  })
-
   on('tool.run', { tool: 'mcp__task-tracker__task_create' }, async ($, e) => {
-    const input = e as unknown as Record<string, unknown>
-    const base = newTask(input)
-    if (base === undefined) return { deny: 'title is required' }
-    const out = await mutate($, d =>
-      createTasks(
-        d,
-        {
-          ...base,
-          parent: text(input.parent),
-          subtasks: Array.isArray(input.subtasks)
-            ? input.subtasks.flatMap(s => {
-                const t = newTask(s)
-                return t === undefined ? [] : [t]
-              })
-            : undefined,
-        },
-        'ai',
-      ),
-    )
-    if (out.error !== undefined) return { deny: out.error }
-    void $.ui.open({ id: PANE, title: tl('pane.title') })
-    return done(
-      `created ${out.created.length}: ${out.created.map(t => `${t.id} ${t.title}`).join('; ')}`,
-    )
+    const out = await change($, 'task_create', e)
+    if (!('deny' in out)) void $.ui.open({ id: PANE, title: tl('pane.title') })
+    return out
   })
-
-  on('tool.run', { tool: 'mcp__task-tracker__task_update' }, async ($, e) => {
-    const input = e as unknown as Record<string, unknown>
-    const id = text(input.id)
-    if (id === undefined) return { deny: 'id is required' }
-    if (input.status !== undefined && !isStatus(input.status)) {
-      return { deny: `status must be one of ${STATUSES.join(', ')}` }
-    }
-    const patch: Patch = {
-      status: isStatus(input.status) ? input.status : undefined,
-      title: text(input.title),
-      description: text(input.description),
-      note: text(input.note),
-      labels: strings(input.labels),
-      addLinks: input.add_links,
-    }
-    const out = await mutate($, d => updateTask(d, id, patch, 'ai'))
-    if (out.error !== undefined) return { deny: out.error }
-    const extra = out.warnings.length > 0 ? ` (${out.warnings.join('; ')})` : ''
-    return done(`${out.task.id} is now ${out.task.status}${extra}`)
-  })
-
+  on('tool.run', { tool: 'mcp__task-tracker__task_update' }, ($, e) => change($, 'task_update', e))
+  on('tool.run', { tool: 'mcp__task-tracker__task_label' }, ($, e) => change($, 'task_label', e))
   on('tool.run', { tool: 'mcp__task-tracker__task_list' }, async ($, e) => {
-    const input = e as unknown as Record<string, unknown>
     const loaded = await sync($).catch((err: Error) => err)
     if (loaded instanceof Error) return { deny: loaded.message }
-    return done(
-      listText(loaded, {
-        id: text(input.id),
-        status: isStatus(input.status) ? input.status : undefined,
-        label: text(input.label),
-        parent: text(input.parent),
-        query: text(input.query),
-      }),
-    )
-  })
-
-  on('tool.run', { tool: 'mcp__task-tracker__task_label' }, async ($, e) => {
-    const input = e as unknown as Record<string, unknown>
-    const out = await mutate($, d =>
-      setLabelColor(d, text(input.name) ?? '', text(input.color) ?? ''),
-    )
-    if (out.error !== undefined) return { deny: out.error }
-    return done(`label ${text(input.name)} → ${text(input.color)}`)
+    return done(runTool(loaded, 'task_list', e).text)
   })
 
   on('prompt.compose', async ($, e, next) => {

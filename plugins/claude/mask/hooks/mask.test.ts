@@ -185,10 +185,15 @@ test('the model gets the skill file plus the person\'s extra rules', { options: 
   expect(out.text).toBe('[MASKED:CUSTOMER] faturası')
 })
 
-const pictureMock = (on: any, ocrText: string) => {
+// `reader`: what the OCR reader step does: 'none' (no tesseract / Vision: exit 4, the model may read the picture instead),
+// or text (an OCR reader answered with it).
+const pictureMock = (on: any, ocrText: string, reader: 'none' | string = 'none') => {
   on('process.run', (_: unknown, e: unknown) => {
     const raw = JSON.stringify(e)
     const argv = (e as { argv: string[] }).argv
+    if (argv[0] === 'python3' && argv.includes('ocr')) {
+      return { value: { exitCode: reader === 'none' ? 4 : 0, stdout: reader === 'none' ? '' : reader, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     const out = argv[0] === 'curl'
       ? JSON.stringify({ message: { content: raw.includes('images') ? ocrText : JSON.stringify({ items: [] }) } })
       : 'QUJD' // base64 of the picture file
@@ -370,4 +375,90 @@ test('with the model configured but Ollama down, the user is warned and the rule
   const out = await $.prompt.submit({ text: 'mail a@b.co' } as never)
   expect(toasts.join('\n')).toContain('Ollama is not running')
   expect(out.text).toBe('mail [MASKED:EMAIL]')
+})
+
+// Records the toasts and answers a scan with `exit` / `text` / a throw, for the files the tests mention.
+const scanSetup = (on: any, run: (argv: string[]) => { exitCode: number; stdout: string } | 'throw', toasts: string[]) => {
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: { isSet: true, version: 1 } }))
+  on('command.register', () => ({ value: { command: 'mask' } }))
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('ui.toast', (_: unknown, e: unknown) => {
+    toasts.push(JSON.stringify(e))
+    return { value: undefined }
+  })
+  on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
+  on('process.run', (_: unknown, e: unknown) => {
+    const result = run((e as { argv: string[] }).argv)
+    if (result === 'throw') throw new Error('spawn python3 ENOENT')
+    return { value: { ...result, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+}
+
+test('a picture is read by an OCR reader (tesseract, macOS Vision) when there is no local model', async ($, on) => {
+  const toasts: string[] = []
+  let asked = ''
+  scanSetup(on, argv => (argv.includes('ocr') ? { exitCode: 0, stdout: 'Tel: 0532 123 45 67' } : { exitCode: 0, stdout: '' }), toasts)
+  on('tool.call', { tool: 'AskUserQuestion' }, (_: unknown, e: unknown) => {
+    asked = JSON.stringify(e)
+    return { deny: 'dismissed' }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'bak @/tmp/foto.png' } as never)
+
+  expect(asked).toContain('1 PHONE')
+  expect('drop' in out).toBe(true)
+})
+
+test('no OCR reader and no model: the picture passes unchecked, and one notice says why', async ($, on) => {
+  const toasts: string[] = []
+  scanSetup(on, argv => ({ exitCode: argv.includes('ocr') ? 4 : 0, stdout: '' }), toasts)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'bak @/tmp/foto.png' } as never)
+  await $.prompt.submit({ text: 'yine @/tmp/foto.png' } as never)
+
+  const notices = toasts.filter(x => x.includes('foto.png'))
+  expect(notices.length).toBe(1)
+  expect(notices[0]).toContain('pictures: install tesseract')
+})
+
+test('no PDF reader: the PDF passes unchecked and the notice names the PDF reader', async ($, on) => {
+  const toasts: string[] = []
+  scanSetup(on, argv => ({ exitCode: argv.includes('path') ? 3 : 0, stdout: '' }), toasts)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'oku @/tmp/rapor.pdf' } as never)
+
+  expect('drop' in out).toBe(false)
+  expect(toasts.some(x => x.includes('rapor.pdf') && x.includes('install poppler'))).toBe(true)
+})
+
+test('no python3: a document passes unchecked with a notice, and the rules still mask the prompt', async ($, on) => {
+  const toasts: string[] = []
+  scanSetup(on, () => 'throw', toasts)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const out = await $.prompt.submit({ text: 'oku @/tmp/liste.xlsx ve a@b.co' } as never)
+
+  expect(out.text).toContain('[MASKED:EMAIL]')
+  expect(toasts.some(x => x.includes('liste.xlsx') && x.includes('python3 is missing'))).toBe(true)
+})
+
+test('at session start one notice lists what cannot be scanned here', async ($, on) => {
+  const toasts: string[] = []
+  // the shell probe finds only python3: no PDF reader, no OCR reader
+  scanSetup(on, argv => ({ exitCode: 0, stdout: argv[0] === 'sh' ? 'python3\n' : '' }), toasts)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const limited = toasts.filter(x => x.includes('limited mode'))
+  expect(limited.length).toBe(1)
+  expect(limited[0]).toContain('PDF')
+  expect(limited[0]).toContain('pictures')
+  expect(limited[0]).toContain('devkit doctor mask')
+})
+
+test('at session start nothing is said when every reader is there', async ($, on) => {
+  const toasts: string[] = []
+  scanSetup(on, argv => ({ exitCode: 0, stdout: argv[0] === 'sh' ? 'python3\npdftotext\ntesseract\n' : '' }), toasts)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  expect(toasts.some(x => x.includes('limited mode'))).toBe(false)
 })

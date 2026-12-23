@@ -1,0 +1,16 @@
+{
+  "name": "local-tasks-sidebar",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "exports": { "./tui": "./tui.tsx" },
+  "scripts": { "check": "tsc --noEmit", "test": "node --test board.test.ts" },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@opentui/core": "^0.8.0",
+    "@opentui/solid": "^0.8.0",
+    "@types/node": "^24",
+    "solid-js": "^1.9",
+    "typescript": "^5.9"
+  }
+}
