@@ -628,6 +628,7 @@ dk install basic-memory beads --dry-run >"$T/out.txt" 2>&1
 check "basic-memory is installed with the fixed Python (uv would take 3.15, which onnxruntime has no wheels for)" grep -q 'uv tool install basic-memory==9.9.9 -p 3.13' "$T/out.txt"
 check "beads-mcp too" grep -q 'uv tool install beads-mcp==9.9.9 -p 3.13' "$T/out.txt"
 check "bd's npm install allows its own install script (newer npm blocks it, and no binary is downloaded)" grep -q 'npm install -g --allow-scripts=@beads/bd @beads/bd@9.9.9' "$T/out.txt"
+check "and drops CI for it (its install script skips the download when CI is set, as on GitHub Actions)" grep -q "env -u CI npm install -g --allow-scripts=@beads/bd" "$T/out.txt"
 # a brew that "installs" a bd which cannot start
 printf '#!/bin/sh\nprintf "#!/bin/sh\\nexit 1\\n" >"%s/bd"\nchmod +x "%s/bd"\n' "$STUBS" "$STUBS" >"$STUBS/brew"
 chmod +x "$STUBS/brew"

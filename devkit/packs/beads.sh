@@ -10,7 +10,8 @@ pack_install_tool() {
       run brew install beads
     elif have npm; then
       # Newer npm does not run a package's install script unless told to, and @beads/bd downloads its binary there.
-      run npm install -g --allow-scripts=@beads/bd "@beads/bd$(pin_suffix bd @)"
+      # That script also skips the download when CI is set (as on GitHub Actions), so CI is dropped for this call.
+      run env -u CI npm install -g --allow-scripts=@beads/bd "@beads/bd$(pin_suffix bd @)"
     else die "install beads with Homebrew (brew install beads) or npm (npm install -g @beads/bd)"; fi
   fi
   have uv || die "uv is required to install beads-mcp: https://docs.astral.sh/uv/"
