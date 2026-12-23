@@ -249,8 +249,9 @@ check "per-project plugins are refused with a reason" grep -q 'not per project' 
 case_start "plugins: the registry matches the plugin folders, list shows every plugin"
 dk list plugins --json >"$T/list.json"
 want="$(find "$ROOT/../plugins/opencode" "$ROOT/../plugins/claude" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')"
-got="$(jq -r '[.[].plugin] | unique | sort | join(" ")' "$T/list.json")"
-check "every plugin folder is in the registry, and nothing else" test "$want" = "$got "
+got="$(jq -r '[.[] | select(.kind != "setting") | .plugin] | unique | sort | join(" ")' "$T/list.json")"
+check "every plugin folder is in the registry, and nothing else (settings such as statusline have no folder)" test "$want" = "$got "
+check "the status line is listed for claude and codex" jq -e '[.[] | select(.plugin == "statusline") | .agent] | sort == ["claude","codex"]' "$T/list.json"
 check "nothing is installed yet" jq -e 'all(.[]; .status == "not installed")' "$T/list.json"
 dk list plugins --claude >"$T/out.txt" 2>&1
 check "the text list can be limited to one agent" bash -c "grep -q token-saver '$T/out.txt' && ! grep -q usage-sidebar '$T/out.txt'"
@@ -332,7 +333,7 @@ check_not "all together with names" dk disable plugins all mask
 dk disable mask --opencode >"$T/out.txt" 2>&1
 check "an agent without that plugin is named in a warning" grep -q 'opencode has no plugin named mask' "$T/out.txt"
 dk disable plugins all --codex >"$T/out.txt" 2>&1
-check "codex has no plugins yet" grep -q 'no Codex plugins' "$T/out.txt"
+check "codex has only the status line, and it is not installed" grep -q 'statusline is not installed' "$T/out.txt"
 dk disable ssh-sidebar --opencode >"$T/out.txt" 2>&1
 check "a plugin that is not installed is reported" grep -q 'not installed' "$T/out.txt"
 
@@ -471,6 +472,74 @@ check "a devkit file that is not a link is left alone" bash -c "[ ! -L '$T/ownbi
 code=0
 dk self-update >"$T/out.txt" 2>&1 || code=$?
 check "self-update refuses to run from a git checkout" bash -c "[ '$code' != 0 ] && grep -q 'git checkout' '$T/out.txt'"
+
+case_start "statusline: Claude settings.json, written once, the user's own kept, restored on uninstall"
+CS="$HOME/.claude/settings.json"
+unset STUB_NODE_VERSION
+dk install plugins statusline --claude --global >"$T/out.txt" 2>&1
+check "the status line is set for Claude" jq -e '.statusLine.type == "command" and (.statusLine.command | endswith("/plugins/claude/statusline/claude-statusline.ts"))' "$CS"
+check "it runs a copy of devkit's own" test -f "$DEVKIT_HOME/plugins/claude/statusline/claude-line.ts"
+check "the copy has no dependencies folder" test ! -d "$DEVKIT_HOME/plugins/claude/statusline/node_modules"
+check "it is recorded" jq -e '.statusline.claude.previous == null' "$DEVKIT_HOME/state.json"
+dk list plugins --claude >"$T/out.txt" 2>&1
+check "list shows it" grep -q 'statusline *installed' "$T/out.txt"
+before="$(cat "$CS")"
+dk install plugins statusline --claude --global >/dev/null 2>&1
+check "a second install changes nothing" test "$before" = "$(cat "$CS")"
+check "doctor is happy" bash -c "'$DEVKIT' doctor plugins --claude 2>&1 | grep -q 'claude: status line is set by devkit'"
+dk disable plugins statusline --claude >/dev/null 2>&1
+check "disable takes the setting out" jq -e 'has("statusLine") | not' "$CS"
+dk install plugins --claude --global >/dev/null 2>&1
+check "a plain install does not bring a disabled status line back" jq -e 'has("statusLine") | not' "$CS"
+dk enable plugins statusline --claude >/dev/null 2>&1
+check "enable puts it back" jq -e '.statusLine.command | endswith("claude-statusline.ts")' "$CS"
+dk uninstall plugins statusline --claude --yes >/dev/null 2>&1
+check "uninstall removes the setting and the copy" bash -c "! jq -e 'has(\"statusLine\")' '$CS' >/dev/null && [ ! -d '$DEVKIT_HOME/plugins/claude/statusline' ]"
+jq '.statusLine = {type:"command", command:"/mine/own-line.sh"}' "$CS" >"$T/s.json" && mv "$T/s.json" "$CS"
+dk install plugins statusline --claude --global >"$T/out.txt" 2>&1
+check "your own statusLine is left alone" jq -e '.statusLine.command == "/mine/own-line.sh"' "$CS"
+check "and the warning says how to switch" grep -q 'statusline --claude --force' "$T/out.txt"
+check "doctor says the setting is yours" bash -c "'$DEVKIT' doctor plugins --claude 2>&1 | grep -q 'your own status line is kept'"
+dk install plugins statusline --claude --global --force >/dev/null 2>&1
+check "--force replaces it" jq -e '.statusLine.command | endswith("claude-statusline.ts")' "$CS"
+check "and remembers yours" jq -e '.statusline.claude.previous.command == "/mine/own-line.sh"' "$DEVKIT_HOME/state.json"
+dk uninstall plugins statusline --claude --yes >/dev/null 2>&1
+check "uninstall puts your statusLine back" jq -e '.statusLine.command == "/mine/own-line.sh"' "$CS"
+jq 'del(.statusLine)' "$CS" >"$T/s.json" && mv "$T/s.json" "$CS"
+export STUB_NODE_VERSION=22.24.0
+dk install plugins statusline --claude --global >"$T/out.txt" 2>&1
+check "an old Node: nothing is written, and the message says why" bash -c "! jq -e 'has(\"statusLine\")' '$CS' >/dev/null && grep -q 'needs Node 24' '$T/out.txt'"
+unset STUB_NODE_VERSION
+dk install plugins --claude --global --skip statusline >/dev/null 2>&1
+check "--skip leaves the status line out" jq -e 'has("statusLine") | not' "$CS"
+
+case_start "statusline: Codex config.toml, a managed block, the user's own kept, restored byte for byte"
+CT="$HOME/.codex/config.toml"
+mkdir -p "$HOME/.codex"
+dk install plugins statusline --codex --global >"$T/out.txt" 2>&1
+check "a new config gets a [tui] table with the items" grep -q 'status_line = \["model-with-reasoning","context-remaining","five-hour-limit","weekly-limit","git-branch"\]' "$CT"
+check "inside devkit's markers" bash -c "grep -q '# >>> devkit:statusline >>>' '$CT' && grep -q '# <<< devkit:statusline <<<' '$CT'"
+dk install plugins statusline --codex --global >/dev/null 2>&1
+check "a second install does not duplicate it" bash -c "[ \"\$(grep -c 'status_line =' '$CT')\" = 1 ]"
+dk uninstall plugins statusline --codex --yes >/dev/null 2>&1
+check "uninstall removes the block" bash -c "! grep -q 'status_line' '$CT'"
+printf 'model = "gpt-x"\n\n[tui]\ntheme = "dark"\n\n[mcp_servers.a]\ncommand = "x"\n' >"$CT"
+cp "$CT" "$T/codex.orig"
+dk install plugins statusline --codex --global >/dev/null 2>&1
+check "an existing [tui] table gets the key under its header" bash -c "awk '/^\\[tui\\]/{f=1;next} f&&/status_line/{print \"ok\"; exit}' '$CT' | grep -q ok"
+check "its other keys stay" grep -q 'theme = "dark"' "$CT"
+check "no second [tui] table" bash -c "[ \"\$(grep -c '^\\[tui\\]' '$CT')\" = 1 ]"
+dk uninstall plugins statusline --codex --yes >/dev/null 2>&1
+check "uninstall gives back the file as it was" cmp "$CT" "$T/codex.orig"
+printf '[tui]\nstatus_line = ["model"]\n' >"$CT"
+cp "$CT" "$T/codex.orig"
+dk install plugins statusline --codex --global >"$T/out.txt" 2>&1
+check "your own status_line is left alone" cmp "$CT" "$T/codex.orig"
+check "and the warning says how to switch" grep -q 'statusline --codex --force' "$T/out.txt"
+dk install plugins statusline --codex --global --force >/dev/null 2>&1
+check "--force comments yours out and writes devkit's" bash -c "grep -q '^#devkit-replaced# status_line = \\[\"model\"\\]' '$CT' && grep -q 'five-hour-limit' '$CT'"
+dk uninstall plugins statusline --codex --yes >/dev/null 2>&1
+check "uninstall restores yours exactly" cmp "$CT" "$T/codex.orig"
 
 case_start "doctor finds config entries that point at missing paths, and says how to fix them"
 OCD="$XDG_CONFIG_HOME/opencode"

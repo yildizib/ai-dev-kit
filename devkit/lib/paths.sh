@@ -108,7 +108,12 @@ path_hint() {
       done
       printf 'claude plugin marketplace remove %s' "$name"
       ;;
-    statusline) printf 'edit statusLine in %s, or remove it' "$file" ;;
+    statusline)
+      case "$value" in
+        "$(plugins_dir)"/claude/statusline/*) printf 'devkit install plugins statusline --claude' ;;
+        *) printf 'edit statusLine in %s, or remove it' "$file" ;;
+      esac
+      ;;
     mcp)
       pack="$(managed_pack "$agent" "$name")"
       if [ -n "$pack" ]; then

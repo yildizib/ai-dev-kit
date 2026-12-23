@@ -7,11 +7,13 @@
 #
 # PLUGIN_REGISTRY is the one list of plugins ("agent:name:kind"). install, uninstall, enable, disable,
 # doctor and list all read it; a test keeps it in step with the folders under plugins/.
+# Kind "setting" is not a folder but a line in the agent's own settings (lib/statusline.sh): the status line.
 # State: <devkit home>/state.json keeps ".plugins[agent][name]" = "disabled" or "skipped".
 # A disabled or skipped plugin stays that way when `install plugins` runs again.
 PLUGIN_REGISTRY="opencode:ssh-manager:server opencode:usage-sidebar:server \
 opencode:agents-sidebar:tui opencode:beads-sidebar:tui opencode:project-memory:tui opencode:ssh-sidebar:tui opencode:worktree-sidebar:tui \
-claude:mask:plugin claude:task-tracker:plugin claude:token-saver:plugin"
+claude:mask:plugin claude:task-tracker:plugin claude:token-saver:plugin \
+claude:statusline:setting codex:statusline:setting"
 # Set by the entry script: the plugin names given on the command line, and --skip.
 PLUGIN_NAMES="${PLUGIN_NAMES:-}"
 PLUGIN_SKIP="${PLUGIN_SKIP:-}"
@@ -55,6 +57,11 @@ plugin_kind() {
       ;;
     esac
   done
+}
+plugin_is_setting() { [ "$(plugin_kind "$1")" = "setting" ]; }
+# plugin_present agent name: it is set up (a copy on disk, or the recorded setting).
+plugin_present() {
+  if plugin_is_setting "$2"; then sl_present "$1"; else [ -d "$(plugin_copy "$1" "$2")" ]; fi
 }
 # plugin_wanted name: no names given means every plugin.
 plugin_wanted() {
@@ -246,6 +253,13 @@ claude_add_plugin() {
 
 # ---- one plugin, any agent ------------------------------------------------------
 plugin_add() { # agent name mode
+  if plugin_is_setting "$2"; then
+    case "$3" in
+      off) info "$PACK  $1: $2 left disabled" ;;
+      *) sl_install "$1" ;;
+    esac
+    return 0
+  fi
   case "$1" in
     opencode) oc_add_plugin "$2" "$3" ;;
     claude) claude_add_plugin "$2" "$3" ;;
@@ -255,6 +269,10 @@ plugin_add() { # agent name mode
 # plugin_turn_off agent name: the plugin stays installed but no longer loads.
 plugin_turn_off() {
   local mk
+  if plugin_is_setting "$2"; then
+    sl_remove "$1"
+    return 0
+  fi
   case "$1" in
     opencode) oc_remove_entry "$2" ;;
     claude)
@@ -269,7 +287,7 @@ plugin_install_one() {
   local agent="$1" name="$2" flag mode=on
   flag="$(plugin_flag "$agent" "$name")"
   if plugin_skipped_now "$name"; then
-    if [ -d "$(plugin_copy "$agent" "$name")" ]; then
+    if plugin_present "$agent" "$name"; then
       info "$PACK  $agent: $name is installed; --skip leaves it as it is"
     else
       plugin_flag_set "$agent" "$name" skipped
@@ -295,6 +313,12 @@ plugin_install_one() {
 # plugin_remove_one agent name: removes the plugin and its copy, nothing else.
 plugin_remove_one() {
   local agent="$1" name="$2" mk
+  if plugin_is_setting "$name"; then
+    sl_remove "$agent"
+    plugin_flag_clear "$agent" "$name"
+    if is_dry; then plan "$PACK  $agent: would remove $name"; else ok "$PACK  $agent: removed $name"; fi
+    return 0
+  fi
   case "$agent" in
     opencode) oc_remove_entry "$name" ;;
     claude)
@@ -321,7 +345,7 @@ plugin_toggle_one() {
       info "$PACK  $agent: $name is already disabled"
       return 0
     fi
-    if [ ! -d "$(plugin_copy "$agent" "$name")" ]; then
+    if ! plugin_present "$agent" "$name"; then
       if [ "$flag" = "skipped" ]; then
         info "$PACK  $agent: $name is not installed (skipped); nothing to disable"
       else
@@ -349,13 +373,9 @@ plugin_toggle_one() {
 plugins_toggle() {
   local verb="$1" targets agent name names explicit=0
   targets="$AGENTS"
-  if [ -n "$targets" ]; then explicit=1; else targets="opencode claude"; fi
+  if [ -n "$targets" ]; then explicit=1; else targets="opencode claude codex"; fi
   names="${PLUGIN_NAMES:-$(plugin_names_all)}"
   for agent in $targets; do
-    if [ "$agent" = "codex" ]; then
-      [ "$explicit" = "1" ] && info "$PACK  there are no Codex plugins yet"
-      continue
-    fi
     if [ "$agent" = "claude" ] && ! have claude; then
       warn "$PACK  the claude CLI was not found; install Claude Code first"
       continue
@@ -378,6 +398,10 @@ plugin_status() {
     printf '%s' "$flag"
     return 0
   }
+  if plugin_is_setting "$name"; then
+    sl_status "$agent"
+    return 0
+  fi
   [ -d "$(plugin_copy "$agent" "$name")" ] || {
     printf 'not installed'
     return 0
@@ -397,9 +421,8 @@ plugin_status() {
 # plugins_list: devkit list plugins [agent flags] [--json]
 plugins_list() {
   local targets agent name rows="" status
-  targets="${AGENTS:-opencode claude}"
+  targets="${AGENTS:-opencode claude codex}"
   for agent in $targets; do
-    [ "$agent" = "codex" ] && continue
     for name in $(plugins_of "$agent"); do
       plugin_wanted "$name" || continue
       status="$(plugin_status "$agent" "$name")"
@@ -421,10 +444,6 @@ pack_configure_agent() {
     return 3
   fi
   case "$agent" in
-    codex)
-      info "$PACK  there are no Codex plugins yet"
-      return 3
-      ;;
     claude)
       have claude || {
         warn "$PACK  the claude CLI was not found; install Claude Code first"
@@ -452,6 +471,7 @@ pack_unconfigure_agent() {
     [ "$hit" = "1" ] || return 3
     return 0
   fi
+  sl_remove "$agent" # before the copies go: it puts the user's own status line back
   case "$agent" in
     opencode)
       for f in "$(oc_config_dir)/opencode.json" "$(oc_config_dir)/cli.json"; do
@@ -492,6 +512,10 @@ pack_check_agent() {
   fi
   for name in $(plugins_selected "$agent"); do
     flag="$(plugin_flag "$agent" "$name")"
+    if plugin_is_setting "$name" && [ -z "$flag" ]; then
+      sl_check "$agent"
+      continue
+    fi
     case "$flag" in
       disabled)
         report OK "$PACK" "$agent: $name is disabled"

@@ -17,6 +17,8 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/common.sh"
 # shellcheck source=lib/config.sh
 . "$DEVKIT_ROOT/lib/config.sh"
+# shellcheck source=lib/statusline.sh
+. "$DEVKIT_ROOT/lib/statusline.sh"
 # shellcheck source=lib/lock.sh
 . "$DEVKIT_ROOT/lib/lock.sh"
 # shellcheck source=lib/selfupdate.sh

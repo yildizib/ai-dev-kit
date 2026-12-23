@@ -48,7 +48,7 @@ check "opencode: basic-memory entry with data env" jq -e --arg d "$HOME/.devkit/
 check "opencode: serena entry with SERENA_HOME" jq -e --arg d "$HOME/.devkit/serena" '.mcp.serena.environment.SERENA_HOME == $d' "$OC"
 check "opencode: beads entry" jq -e '.mcp.beads.command[0] | endswith("beads-mcp")' "$OC"
 check "claude: three servers" jq -e '.mcpServers | keys | length == 3' "$HOME/.claude.json"
-check "codex: three blocks" test "$(grep -c '^# >>> devkit:' "$HOME/.codex/config.toml")" = "3"
+check "codex: three server blocks and the status line block" test "$(grep -c '^# >>> devkit:' "$HOME/.codex/config.toml")" = "4"
 check "config.json records tools" jq -e '.tools | has("bd") and has("rtk") and has("basic-memory")' "$HOME/.devkit/config.json"
 check "data folders exist" test -d "$HOME/.devkit/basic-memory" -a -d "$HOME/.devkit/serena"
 echo "--- opencode.json:"
@@ -75,6 +75,17 @@ if npm install -g @openai/codex >/dev/null 2>&1 && command -v codex >/dev/null 2
 else
   echo "  skip  the codex CLI could not be installed here"
 fi
+
+step "3d. the status line"
+check "claude: statusLine points at the devkit copy" jq -e '.statusLine.command | endswith("/.devkit/plugins/claude/statusline/claude-statusline.ts")' "$HOME/.claude/settings.json"
+check "codex: status_line is in the config" grep -q '^status_line = \["model-with-reasoning"' "$HOME/.codex/config.toml"
+# the command Claude Code would run, fed the JSON it sends (the quota file goes to a throw-away HOME)
+SL_CMD="$(jq -r '.statusLine.command' "$HOME/.claude/settings.json")"
+SL_NOW="$(date +%s)"
+SL_OUT="$(printf '{"model":{"display_name":"Opus"},"context_window":{"used_percentage":8},"rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":%s},"seven_day":{"used_percentage":41.2,"resets_at":%s}},"workspace":{"current_dir":"/"}}' "$((SL_NOW + 3600))" "$((SL_NOW + 86400))" | HOME="$HOME/sl-home" sh -c "$SL_CMD")"
+echo "  status line: $SL_OUT"
+check "the status line command prints model, context and quota" bash -c "echo '$SL_OUT' | grep -q '^\[Opus\] ctx 8% | 5h 24% | 7d 41%'"
+check "and keeps the quota for the OpenCode sidebar" test -f "$HOME/sl-home/.cache/opencode-usage-sidebar/claude.json"
 
 step "4. a project with git: devkit keeps AI state out of git"
 mkdir -p "$HOME/proj" && cd "$HOME/proj" && git init -q && git config user.email t@t && git config user.name t

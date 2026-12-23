@@ -34,7 +34,7 @@ The panel (`./tui`) loads automatically with it.
 
 ## Use
 
-Just open the sidebar. Optional Claude fallback: run `node /path/to/usage-sidebar/claude-statusline.ts` (Node 24+) as Claude Code's `statusLine` command to keep the last quota in `~/.cache/opencode-usage-sidebar/claude.json`. Delete that file when you switch accounts.
+Just open the sidebar. Optional Claude fallback: run `node /path/to/usage-sidebar/claude-statusline.ts` (Node 24+) as Claude Code's `statusLine` command. It prints a one-line status in Claude Code (`[Opus] ctx 8% | 5h 24% | 7d 41% | main`) and keeps the last quota in `~/.cache/opencode-usage-sidebar/claude.json`. Delete that file when you switch accounts.
 
 ## Settings
 

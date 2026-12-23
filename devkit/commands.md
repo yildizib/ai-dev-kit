@@ -33,7 +33,7 @@ Tools are installed the way each expects: Homebrew, `uv` or `npm` (on Linux with
 - **Claude Code:** each plugin is copied to `~/.devkit/plugins/claude/<name>`, added as a local marketplace and installed with `claude plugin install`. `--lang en|tr` is saved as the plugin's `lang` option.
 - Copies live under `~/.devkit`, so moving or deleting the checkout breaks nothing. Run `install` again to update them.
 - If OpenCode already lists the same plugin from an older folder (for example a standalone checkout), devkit leaves it alone and warns, because it would load twice. `--migrate` replaces that entry with the devkit copy (backed up first; the old folder itself is untouched).
-- Plugins are per user: `--project` is refused. There are no Codex plugins yet.
+- Plugins are per user: `--project` is refused. There are no Codex plugins; Codex only gets the status line (below).
 - `devkit uninstall plugins` removes only the entries under `~/.devkit/plugins` and the copies.
 
 ### One plugin at a time
@@ -54,6 +54,18 @@ devkit list      plugins [--opencode] [--claude] [--json]
 - **Disable** keeps the copy and takes the plugin out of the agent: OpenCode loses its `plugins` entry, Claude Code runs `claude plugin disable` (user scope). **Enable** puts it back, and installs it first if it was skipped.
 - `devkit` remembers disabled and skipped plugins in `~/.devkit/state.json`. A later `devkit install plugins` still refreshes the files of a disabled plugin but keeps it off, and leaves a skipped plugin out until you name it. `doctor` reports both as fine, and `doctor --fix` does not undo them.
 - `enable` and `disable` need plugin names or `all`; `--skip` is for `install` only.
+
+### Status line
+
+`statusline` is a plugin that is not a folder but one line in the agent's own settings. `devkit install plugins --claude --codex` sets it up with the other plugins; `--skip statusline`, `disable plugins statusline` and `uninstall plugins statusline` work like for any plugin.
+
+| Agent | What devkit writes | What you see |
+|---|---|---|
+| Claude Code | `statusLine.command` in `~/.claude/settings.json`: runs `claude-statusline.ts` from a copy in `~/.devkit/plugins/claude/statusline` (Node 24 or newer) | `[Opus] ctx 8% \| 5h 24% \| 7d 41% \| main`: model, context, the 5 hour and weekly quota, git branch. The same script keeps the quota for the OpenCode usage sidebar |
+| Codex | `[tui] status_line` in `~/.codex/config.toml`, inside a `# >>> devkit:statusline >>>` block | Codex's own items: model, context left, 5 hour limit, weekly limit, git branch. |
+| OpenCode | nothing | its footer and the usage sidebar already are the status |
+
+A status line of your own is never overwritten: devkit warns and leaves it. `--force` replaces it, and `uninstall` or `disable` puts yours back (Claude: the old `statusLine` object; Codex: your line was only commented out). `doctor` reports the setting and a missing script path.
 
 ## install
 
