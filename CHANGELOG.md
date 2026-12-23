@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### repository
+- CI: the two macOS jobs are one (unit tests on bash 3.2, then the real install in a sandbox). GitHub has few macOS arm64 runners, and the second job often waited 15 minutes for one and was cancelled.
+
 ## 0.2.0 (2026-12-23)
 
 ### repository

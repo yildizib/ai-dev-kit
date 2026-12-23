@@ -71,13 +71,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash devkit/test/docker/docker.sh existing
 
-  macos-unit:
-    name: macos unit tests (bash 3.2)
+  # One macOS job, not two: GitHub has few macOS arm64 runners, and the second of two jobs often waited 15 minutes for one and was cancelled.
+  macos:
+    name: macos (unit tests on bash 3.2, then a real install)
     needs: changes
     if: needs.changes.outputs.parts == 'all'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: tools
         run: brew install jq shellcheck
       - name: macOS ships bash 3.2; devkit must run on it
@@ -90,17 +94,6 @@ jobs:
           for f in "${files[@]}"; do /bin/bash -n "$f"; done
           shellcheck -x -P SCRIPTDIR -S warning "${files[@]}"
       - run: bash scripts/test-ci-parts.sh
-
-  macos-sandbox:
-    name: macos real install in a sandbox
-    needs: changes
-    if: needs.changes.outputs.parts == 'all'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
       - name: the agents the sandbox test reads the result with
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -110,14 +103,13 @@ jobs:
             echo "$HOME/.local/bin"
             echo "$HOME/.opencode/bin"
           } >>"$GITHUB_PATH"
-      - run: brew install jq
       - name: real installs in an isolated HOME under /private/tmp
         run: bash devkit/test/sandbox.sh
 
   # One required check for branch protection: skipped jobs do not count as passed there.
   ci-ok:
     name: ci ok
-    needs: [changes, linux-qa, linux-e2e, linux-existing, macos-unit, macos-sandbox]
+    needs: [changes, linux-qa, linux-e2e, linux-existing, macos]
     if: always()
     runs-on: ubuntu-latest
     steps:
