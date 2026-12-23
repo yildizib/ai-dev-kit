@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-23)
 
 ### repository
 - CI (`.github/workflows/ci.yml`): pull requests run only the parts a change touches (`scripts/ci-parts.sh`: devkit, repository checks, or the affected plugin) on Linux; `main` runs everything on Linux and macOS (unit tests under bash 3.2, real install in a sandbox). `docker.sh qa` takes `PARTS`, and a plugin with no checks in `qa.sh` fails the run.

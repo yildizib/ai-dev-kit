@@ -297,7 +297,7 @@ Rules shared with the plugins:
 
 ---
 
-## C) Release 0.2.0: stability and shared task tracker
+## C) Release 0.2.0 (released): stability and shared task tracker
 
 Goal: a devkit that keeps working when upstream tools change, tells you when something is broken, and has one task tracker for all three agents. Work in this order; each step is its own commit on `develop`.
 
