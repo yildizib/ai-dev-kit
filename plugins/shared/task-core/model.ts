@@ -1,3 +1,4 @@
+// Shared task model. Reference copy: plugins/shared/task-core (see scripts/check-shared.mjs).
 import type {
   Actor,
   Data,
@@ -6,7 +7,7 @@ import type {
   Task,
   TaskLink,
   UiState,
-} from '../types'
+} from './types.ts'
 
 export const STATUSES: readonly Status[] = [
   'created',

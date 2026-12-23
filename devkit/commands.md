@@ -21,7 +21,7 @@ devkit help | --version
 | `ctx` | Keeps large command output out of the chat (Context Mode) | global | runs `context-mode setup` for each agent; needs Node 24.15 or newer (`doctor` checks) |
 | `rtk` | Condenses terminal output to save tokens | global | tool only, no MCP server |
 | `beads` | Task tracking that lives in the repository | project | MCP entry (`beads-mcp`); `bd init` in the project |
-| `plugins` | The OpenCode (7) and Claude Code (3) plugins from this repository | global | plugin entries, see below |
+| `plugins` | The OpenCode (9), Claude Code (3) and Codex (1) plugins from this repository | global | plugin entries, see below |
 
 Tools are installed the way each expects: Homebrew, `uv` or `npm` (on Linux without Homebrew, `rtk` falls back to cargo or its official installer, after asking).
 
@@ -33,7 +33,8 @@ Tools are installed the way each expects: Homebrew, `uv` or `npm` (on Linux with
 - **Claude Code:** each plugin is copied to `~/.devkit/plugins/claude/<name>`, added as a local marketplace and installed with `claude plugin install`. `--lang en|tr` is saved as the plugin's `lang` option.
 - Copies live under `~/.devkit`, so moving or deleting the checkout breaks nothing. Run `install` again to update them.
 - If OpenCode already lists the same plugin from an older folder (for example a standalone checkout), devkit leaves it alone and warns, because it would load twice. `--migrate` replaces that entry with the devkit copy (backed up first; the old folder itself is untouched).
-- Plugins are per user: `--project` is refused. There are no Codex plugins; Codex only gets the status line (below).
+- **Codex:** the plugin is copied to `~/.devkit/plugins/codex/<name>`, its `.mcp.json` is pointed at the copy, and devkit adds the folder as a local marketplace named `devkit` (`codex plugin marketplace add`) and installs it (`codex plugin add <name>@devkit`). Codex also gets the status line (below).
+- Plugins are per user: `--project` is refused.
 - `devkit uninstall plugins` removes only the entries under `~/.devkit/plugins` and the copies.
 
 ### One plugin at a time
@@ -54,6 +55,10 @@ devkit list      plugins [--opencode] [--claude] [--json]
 - **Disable** keeps the copy and takes the plugin out of the agent: OpenCode loses its `plugins` entry, Claude Code runs `claude plugin disable` (user scope). **Enable** puts it back, and installs it first if it was skipped.
 - `devkit` remembers disabled and skipped plugins in `~/.devkit/state.json`. A later `devkit install plugins` still refreshes the files of a disabled plugin but keeps it off, and leaves a skipped plugin out until you name it. `doctor` reports both as fine, and `doctor --fix` does not undo them.
 - `enable` and `disable` need plugin names or `all`; `--skip` is for `install` only.
+
+### Task tracker
+
+`task-tracker` (OpenCode, Claude Code, Codex) gives the model `task_create`, `task_update`, `task_list` and `task_label` to keep a plan true: epics with subtasks, status, labels, issue or PR links. All three agents read and write the same file, `.devkit/tasks.json` in the project (found by walking up to the nearest `.git` or `.devkit`; the folder ignores itself in git; an older `.claude/tasks.json` is moved there on first use). Claude Code shows a pane, OpenCode a sidebar section (`tasks-sidebar`), Codex has no pane (use `task_list`). The Codex server needs Node 24 or newer, and `doctor` checks that and the script path.
 
 ### Status line
 

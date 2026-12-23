@@ -1,0 +1,13 @@
+{
+  "name": "opencode-task-tracker",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "exports": { ".": "./index.ts" },
+  "scripts": { "check": "tsc --noEmit", "test": "node --test index.test.ts" },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@types/node": "^24",
+    "typescript": "^5.9"
+  }
+}

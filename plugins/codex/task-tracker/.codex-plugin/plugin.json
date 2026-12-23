@@ -1,0 +1,14 @@
+{
+  "name": "task-tracker",
+  "version": "1.0.0",
+  "description": "A local task list for the plan you are working through: epics with subtasks, status, labels and issue or PR links, kept in .devkit/tasks.json.",
+  "author": { "name": "ai-dev-kit" },
+  "license": "MIT",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Task tracker",
+    "shortDescription": "Epics, subtasks and status for your plan",
+    "category": "Productivity"
+  }
+}

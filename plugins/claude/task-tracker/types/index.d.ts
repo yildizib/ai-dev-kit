@@ -1,3 +1,4 @@
+// Shared task model types. One reference copy in plugins/shared/task-core; the plugins carry identical copies (scripts/check-shared.mjs).
 export type Status =
   | 'created'
   | 'in_progress'

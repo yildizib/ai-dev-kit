@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the parts of the repository that a change touches, on one line, for the CI workflow.
 #   ci-parts.sh <base> [<head>]     files changed between base and head (head defaults to HEAD)
-# Parts: devkit, repo, opencode/<plugin>, claude/<plugin>. Empty output: nothing to check.
+# Parts: devkit, repo, opencode/<plugin>, claude/<plugin>, codex/<plugin>. Empty output: nothing to check.
 # `repo` (i18n, JSON, personal paths, READMEs) is part of every non-empty result: it is cheap.
 set -euo pipefail
 
@@ -21,6 +21,10 @@ while IFS= read -r file; do
     plugins/opencode/*/*)
       name="${file#plugins/opencode/}"
       add "opencode/${name%%/*}"
+      ;;
+    plugins/codex/*/*)
+      name="${file#plugins/codex/}"
+      add "codex/${name%%/*}"
       ;;
     plugins/claude/*/*)
       name="${file#plugins/claude/}"

@@ -49,17 +49,19 @@ if part repo; then
   step "2. repository checks"
   check "scripts/ and install.sh: shellcheck and shfmt" bash -c 'shellcheck -x -P SCRIPTDIR scripts/*.sh install.sh && shfmt -i 2 -ci -d scripts/*.sh install.sh'
   check "i18n: locale files and shared copies" node scripts/check-i18n.mjs
+  check "shared task core: every copy is identical" node scripts/check-shared.mjs
+  check "shared task core: tests" node --test plugins/shared/task-core/core.test.ts
   check "ci-parts: a change maps to the parts it touches" bash scripts/test-ci-parts.sh
   check "every JSON file is valid" bash -c 'git ls-files "*.json" | grep -v package-lock | while read -r f; do jq -e . "$f" >/dev/null || { echo "$f"; exit 1; }; done'
   check "no personal paths or addresses are committed" bash -c '! git grep -nIE "/Users/[a-z]+|/home/[a-z]+/Projects|[A-Za-z0-9._-]+@(gmail|outlook|hotmail)\.com" -- . ":!package-lock.json" ":!devkit/test" ":!plugins/claude/token-saver/test" | grep -v "yildizib/\(claude-code\|ai-dev-kit\)"'
   check "AI tool folders are not tracked" bash -c '! git ls-files | grep -E "(^|/)\.(beads|serena|rtk|context-mode|basic-memory|claude|opencode|codex)/"'
-  check "every plugin has a README" bash -c 'for d in plugins/opencode/* plugins/claude/*; do [ -f "$d/README.md" ] || { echo "$d"; exit 1; }; done'
+  check "every plugin has a README" bash -c 'for d in plugins/opencode/* plugins/claude/* plugins/codex/*; do [ -f "$d/README.md" ] || { echo "$d"; exit 1; }; done'
 fi
 
 # opencode_plugin name: the checks of one OpenCode plugin. A plugin without checks here fails, so none goes untested.
 opencode_plugin() {
   local d="$1" p="plugins/opencode/$1" known=0
-  case "$d" in ssh-manager | ssh-sidebar | usage-sidebar)
+  case "$d" in ssh-manager | ssh-sidebar | usage-sidebar | task-tracker | tasks-sidebar)
     known=1
     check "$d: npm ci" bash -c "cd $p && npm ci --ignore-scripts --no-audit --no-fund --silent"
     check "$d: type check" bash -c "cd $p && npm run check --silent"
@@ -72,6 +74,8 @@ opencode_plugin() {
   case "$d" in
     ssh-manager) check "$d: tests" bash -c "cd $p && npm test --silent" ;;
     usage-sidebar) check "$d: tests" bash -c "cd $p && node --test usage.test.ts" ;;
+    task-tracker) check "$d: tests" bash -c "cd $p && node --test index.test.ts" ;;
+    tasks-sidebar) check "$d: tests" bash -c "cd $p && node --test board.test.ts" ;;
     worktree-sidebar) check "$d: tests" bash -c "cd $p && node --test git-diff.test.js" ;;
     beads-sidebar) check "$d: tests" bash -c "cd $p && node --test devkit-env.test.js" ;;
   esac
@@ -108,6 +112,22 @@ for dir in plugins/opencode/*/; do
   if part "opencode/$d"; then opencode_plugin "$d"; fi
 done
 
+# codex_plugin name: the checks of one Codex plugin (unknown plugins fail too).
+codex_plugin() {
+  local d="$1" p="plugins/codex/$1"
+  case "$d" in task-tracker) ;; *)
+    bad "$d: no checks are defined for this Codex plugin (add them to qa.sh)"
+    return 0
+    ;;
+  esac
+  check "$d: manifest and MCP config are valid JSON" bash -c "jq -e '.name and .skills and .mcpServers' $p/.codex-plugin/plugin.json >/dev/null && jq -e '.mcpServers | length > 0' $p/.mcp.json >/dev/null"
+  check "$d: tests" bash -c "cd $p && node --test server.test.ts"
+}
+step "3b. Codex plugins"
+for dir in plugins/codex/*/; do
+  d="$(basename "$dir")"
+  if part "codex/$d"; then codex_plugin "$d"; fi
+done
 step "4. Claude Code plugins with the Claude CLI"
 echo "claude $(claude --version 2>&1 | head -1)"
 for dir in plugins/claude/*/; do

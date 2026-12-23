@@ -29,6 +29,7 @@ check "no devkit home yet" test ! -e "$HOME/.devkit"
 check "no bd" test -z "$(command -v bd || true)"
 
 step "1. install every pack for every agent (real downloads)"
+npm install -g @openai/codex >/dev/null 2>&1 || echo "  note  the codex CLI could not be installed here"
 dk install all --opencode --claude --codex --global --yes 2>&1 | tee "$HOME/install.log"
 echo "exit=${PIPESTATUS[0]}"
 check "devkit printed no warnings (a failed setup used to pass unnoticed)" bash -c "! grep -q '^WARN' '$HOME/install.log'"
@@ -69,7 +70,7 @@ claude mcp list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | head -12 | tee "$HOME/claude-
 for s in basic-memory serena beads; do check "claude: $s listed" grep -q "$s" "$HOME/claude-mcp.txt"; done
 
 step "3c. Codex reads the entries"
-if npm install -g @openai/codex >/dev/null 2>&1 && command -v codex >/dev/null 2>&1; then
+if command -v codex >/dev/null 2>&1; then
   codex mcp list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | head -12 | tee "$HOME/codex-mcp.txt"
   for s in basic-memory serena beads; do check "codex: $s listed" grep -q "$s" "$HOME/codex-mcp.txt"; done
 else
@@ -86,6 +87,18 @@ SL_OUT="$(printf '{"model":{"display_name":"Opus"},"context_window":{"used_perce
 echo "  status line: $SL_OUT"
 check "the status line command prints model, context and quota" bash -c "echo '$SL_OUT' | grep -q '^\[Opus\] ctx 8% | 5h 24% | 7d 41%'"
 check "and keeps the quota for the OpenCode sidebar" test -f "$HOME/sl-home/.cache/opencode-usage-sidebar/claude.json"
+
+step "3e. the task tracker for Codex, OpenCode and Claude"
+if command -v codex >/dev/null 2>&1; then
+  check "codex lists the task-tracker plugin as installed" bash -c "codex plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E '^task-tracker@devkit +installed'"
+  check "codex lists its MCP server" bash -c "codex mcp list 2>&1 | grep -q task-tracker"
+fi
+TT="$HOME/.devkit/plugins/codex/task-tracker"
+mkdir -p "$HOME/tt-proj" && git -C "$HOME/tt-proj" init -q
+TT_OUT="$(cd "$HOME/tt-proj" && printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"task_create","arguments":{"title":"Epic","subtasks":[{"title":"one"}]}}}' | node "$TT/server.ts")"
+check "the Codex server (real Node) creates tasks" bash -c "echo '$TT_OUT' | grep -q 'created 2'"
+check "the tasks are in .devkit/tasks.json and the folder ignores itself" bash -c "jq -e '.tasks | length == 2' '$HOME/tt-proj/.devkit/tasks.json' && test \"\$(cat '$HOME/tt-proj/.devkit/.gitignore')\" = '*'"
+check "OpenCode has the tools and the sidebar" bash -c "jq -e '[.plugins[] | select(endswith(\"/task-tracker\"))] | length == 1' '$HOME/.config/opencode/opencode.json' && jq -e '[.plugins[] | select(endswith(\"/tasks-sidebar\"))] | length == 1' '$HOME/.config/opencode/cli.json'"
 
 step "4. a project with git: devkit keeps AI state out of git"
 mkdir -p "$HOME/proj" && cd "$HOME/proj" && git init -q && git config user.email t@t && git config user.name t
@@ -153,8 +166,8 @@ check "config files are identical after a second run" test "$before" = "$after"
 step "6b. the plugins devkit installed, as OpenCode v2 and the Claude CLI see them"
 check "plugin copies exist" test -f "$HOME/.devkit/plugins/opencode/usage-sidebar/package.json" -a -f "$HOME/.devkit/plugins/claude/mask/.claude-plugin/plugin.json"
 check "ssh-manager has its dependencies" test -d "$HOME/.devkit/plugins/opencode/ssh-manager/node_modules/ssh2"
-check "opencode.json lists the server plugins" jq -e '[.plugins[] | select(contains(".devkit/plugins"))] | length == 2' "$OC"
-check "cli.json lists the terminal UI plugins" jq -e '(.plugins | length) == 5' "$HOME/.config/opencode/cli.json"
+check "opencode.json lists the server plugins" jq -e '[.plugins[] | select(contains(".devkit/plugins"))] | length == 3' "$OC"
+check "cli.json lists the terminal UI plugins" jq -e '(.plugins | length) == 6' "$HOME/.config/opencode/cli.json"
 check "OpenCode v2 reads the plugin entries" bash -c "opencode debug config 2>/dev/null | sed 's/\\x1b\\[[0-9;]*m//g' | grep -q '.devkit/plugins/opencode/usage-sidebar'"
 claude plugin list 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | tee "$HOME/plugin-list.txt"
 for p in mask task-tracker token-saver; do check "$p is in claude plugin list" grep -q "$p" "$HOME/plugin-list.txt"; done
@@ -162,7 +175,7 @@ check "the Claude plugins were installed from the devkit copies" grep -q ".devki
 dk doctor plugins --opencode --claude
 check "doctor is clean for plugins" dk doctor plugins --opencode --claude
 rm -f "$HOME/.config/opencode/cli.json"
-check "doctor --fix restores a deleted cli.json" bash -c "'$DK' doctor plugins --opencode --fix >/dev/null 2>&1; jq -e '.plugins | length == 5' '$HOME/.config/opencode/cli.json'"
+check "doctor --fix restores a deleted cli.json" bash -c "'$DK' doctor plugins --opencode --fix >/dev/null 2>&1; jq -e '.plugins | length == 6' '$HOME/.config/opencode/cli.json'"
 
 step "6c. disable and enable plugins, as OpenCode v2 and the Claude CLI see them"
 dk disable plugins usage-sidebar token-saver

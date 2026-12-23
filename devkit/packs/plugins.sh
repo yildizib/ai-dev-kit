@@ -12,15 +12,16 @@
 # A disabled or skipped plugin stays that way when `install plugins` runs again.
 PLUGIN_REGISTRY="opencode:ssh-manager:server opencode:usage-sidebar:server \
 opencode:agents-sidebar:tui opencode:beads-sidebar:tui opencode:project-memory:tui opencode:ssh-sidebar:tui opencode:worktree-sidebar:tui \
-claude:mask:plugin claude:task-tracker:plugin claude:token-saver:plugin \
+opencode:task-tracker:server opencode:tasks-sidebar:tui \
+claude:mask:plugin claude:task-tracker:plugin claude:token-saver:plugin codex:task-tracker:plugin \
 claude:statusline:setting codex:statusline:setting"
 # Set by the entry script: the plugin names given on the command line, and --skip.
 PLUGIN_NAMES="${PLUGIN_NAMES:-}"
 PLUGIN_SKIP="${PLUGIN_SKIP:-}"
 
-pack_describe() { echo "Ready-made plugins for OpenCode and Claude Code"; }
+pack_describe() { echo "Ready-made plugins for OpenCode, Claude Code and Codex"; }
 pack_default_scope() { echo global; }
-pack_hint() { echo "restart OpenCode and Claude Code to load the plugins"; }
+pack_hint() { echo "restart OpenCode, Claude Code and Codex to load the plugins"; }
 
 plugins_src() { (cd "$DEVKIT_ROOT/../plugins" 2>/dev/null && pwd -P); }
 plugins_dir() { printf '%s/plugins' "$(devkit_home)"; }
@@ -251,6 +252,83 @@ claude_add_plugin() {
   fi
 }
 
+# ---- Codex: a local marketplace under ~/.devkit/plugins/codex, one folder per plugin ----------
+CODEX_MARKETPLACE=devkit
+# node_major: the major version of the Node on PATH, 0 when there is none.
+node_major() {
+  local v
+  v="$(node -p 'process.versions.node' 2>/dev/null || echo 0)"
+  printf '%s' "${v%%.*}"
+}
+# codex_write_marketplace: lists every plugin folder in the marketplace root (Codex reads .agents/plugins/marketplace.json).
+codex_write_marketplace() {
+  local root dir names=""
+  root="$(plugins_dir)/codex"
+  for dir in "$root"/*/; do
+    [ -f "${dir}.codex-plugin/plugin.json" ] || continue
+    names="$names $(basename "$dir")"
+  done
+  is_dry && return 0
+  mkdir -p "$root/.agents/plugins"
+  # shellcheck disable=SC2086 # the names are plain words, one per argument
+  printf '%s\n' $names | jq -Rn --arg m "$CODEX_MARKETPLACE" '[inputs | select(. != "")] as $n | {name:$m, plugins: ($n | map({name:., source:{source:"local", path:("./" + .)}, policy:{installation:"AVAILABLE", authentication:"ON_USE"}, category:"Productivity"}))}' >"$root/.agents/plugins/marketplace.json"
+}
+codex_has_marketplace() { codex plugin marketplace list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -q "$CODEX_MARKETPLACE"; }
+codex_plugin_installed() { codex plugin list 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E "^$1@$CODEX_MARKETPLACE " | grep -vq "not installed"; }
+# codex_add_plugin name mode: copies the plugin, points its MCP server at the copy, adds the marketplace and installs it.
+codex_add_plugin() {
+  local name="$1" mode="${2:-on}" src dst mcp
+  src="$(plugins_src)/codex/$name"
+  dst="$(plugin_copy codex "$name")"
+  [ -d "$src" ] || {
+    warn "$PACK  $name not found in $src"
+    return 0
+  }
+  have codex || {
+    warn "$PACK  codex: the codex CLI was not found; install Codex first"
+    return 0
+  }
+  if have node && [ "$(node_major)" -lt 24 ]; then
+    warn "$PACK  codex: $name needs Node 24 or newer to run its server (found $(node --version))"
+  fi
+  run copy_plugin "$src" "$dst"
+  if ! is_dry; then
+    mcp="$dst/.mcp.json"
+    jq --arg d "$dst" '.mcpServers |= with_entries(.value.args |= map(if startswith("./") then $d + "/" + .[2:] else . end))' "$mcp" >"$mcp.tmp" && mv "$mcp.tmp" "$mcp"
+  fi
+  codex_write_marketplace
+  if [ "$mode" = "off" ]; then
+    info "$PACK  codex: $name updated, left disabled"
+    return 0
+  fi
+  if is_dry; then
+    plan "$PACK  codex: would install $name"
+    return 0
+  fi
+  codex_has_marketplace || run codex plugin marketplace add "$(plugins_dir)/codex" >/dev/null 2>&1 || {
+    warn "$PACK  codex: could not add the marketplace for $name"
+    return 0
+  }
+  # a copy that Codex installed earlier is a cached snapshot: remove it so the new files are used
+  if codex_plugin_installed "$name"; then run codex plugin remove "$name@$CODEX_MARKETPLACE" >/dev/null 2>&1 || true; fi
+  run codex plugin add "$name@$CODEX_MARKETPLACE" >/dev/null 2>&1 || {
+    warn "$PACK  codex: could not install $name"
+    return 0
+  }
+  ok "$PACK  codex: $name ($CODEX_MARKETPLACE)"
+}
+# codex_remove_plugin name: uninstalls it from Codex; the copy stays.
+codex_remove_plugin() {
+  have codex || return 0
+  if codex_plugin_installed "$1"; then run codex plugin remove "$1@$CODEX_MARKETPLACE" >/dev/null 2>&1 || true; fi
+  return 0
+}
+# codex_drop_marketplace: after the last plugin is gone.
+codex_drop_marketplace() {
+  have codex || return 0
+  if codex_has_marketplace; then run codex plugin marketplace remove "$CODEX_MARKETPLACE" >/dev/null 2>&1 || true; fi
+  return 0
+}
 # ---- one plugin, any agent ------------------------------------------------------
 plugin_add() { # agent name mode
   if plugin_is_setting "$2"; then
@@ -263,6 +341,7 @@ plugin_add() { # agent name mode
   case "$1" in
     opencode) oc_add_plugin "$2" "$3" ;;
     claude) claude_add_plugin "$2" "$3" ;;
+    codex) codex_add_plugin "$2" "$3" ;;
   esac
 }
 
@@ -279,6 +358,7 @@ plugin_turn_off() {
       mk="$(claude_marketplace "$2")"
       run claude plugin disable "$2@$mk" --scope user >/dev/null 2>&1 || return 1
       ;;
+    codex) codex_remove_plugin "$2" ;;
   esac
 }
 
@@ -330,8 +410,13 @@ plugin_remove_one() {
         fi
       fi
       ;;
+    codex) codex_remove_plugin "$name" ;;
   esac
   run rm -rf "$(plugin_copy "$agent" "$name")"
+  if [ "$agent" = "codex" ]; then
+    codex_write_marketplace
+    [ -n "$(find "$(plugins_dir)/codex" -mindepth 1 -maxdepth 1 -type d -name '[!.]*' 2>/dev/null | head -n 1)" ] || codex_drop_marketplace
+  fi
   plugin_flag_clear "$agent" "$name"
   if is_dry; then plan "$PACK  $agent: would remove $name"; else ok "$PACK  $agent: removed $name"; fi
 }
@@ -413,6 +498,8 @@ plugin_status() {
     else
       printf 'not listed'
     fi
+  elif [ "$agent" = "codex" ]; then
+    if have codex && codex_plugin_installed "$name"; then printf 'installed'; else printf 'not listed'; fi
   else
     printf 'installed'
   fi
@@ -492,6 +579,11 @@ pack_unconfigure_agent() {
       fi
       run rm -rf "$(plugins_dir)/claude"
       ;;
+    codex)
+      for name in $(plugins_of codex); do plugin_is_setting "$name" || codex_remove_plugin "$name"; done
+      codex_drop_marketplace
+      run rm -rf "$(plugins_dir)/codex"
+      ;;
   esac
   plugin_flags_clear_agent "$agent"
   return 0
@@ -519,6 +611,18 @@ mask_check() {
   if have ollama; then report OK "$PACK" "mask: Ollama found (optional, name detection)"; else report OK "$PACK" "mask: Ollama not installed (optional, name detection is off)"; fi
 }
 
+# codex_check_server name: the MCP server script the plugin points at must exist, and Node must be new enough to run it.
+codex_check_server() {
+  local script
+  script="$(jq -r '.mcpServers | to_entries[0].value.args[0] // empty' "$(plugin_copy codex "$1")/.mcp.json" 2>/dev/null || true)"
+  if [ -n "$script" ] && [ ! -f "$script" ]; then
+    report WARN "$PACK" "codex: $1 points at $script, which is missing" "devkit install plugins $1 --codex"
+  elif have node && [ "$(node_major)" -lt 24 ]; then
+    report WARN "$PACK" "codex: $1 needs Node 24 or newer (found $(node --version))" "install Node 24"
+  else
+    report OK "$PACK" "codex: $1 server script found"
+  fi
+}
 # pack_check_agent agent scope: doctor rows for the installed plugins.
 pack_check_agent() {
   local agent="$1" name file mk flag
@@ -560,6 +664,18 @@ pack_check_agent() {
           if [ "$name" = "mask" ]; then mask_check; fi
         else
           report WARN "$PACK" "claude: $name is not installed" "devkit install plugins --claude"
+        fi
+        ;;
+      codex)
+        if [ ! -d "$(plugin_copy codex "$name")" ]; then
+          report WARN "$PACK" "codex: $name files missing in $(plugins_dir)/codex" "devkit install plugins $name --codex"
+        elif ! have codex; then
+          report WARN "$PACK" "codex: the codex CLI was not found" "install Codex"
+        elif codex_plugin_installed "$name"; then
+          report OK "$PACK" "codex: $name is installed"
+          codex_check_server "$name"
+        else
+          report WARN "$PACK" "codex: $name is not installed" "devkit install plugins $name --codex"
         fi
         ;;
     esac

@@ -26,7 +26,7 @@ exit 0
 EOF
   chmod +x "$STUBS/$tool"
 }
-for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm claude; do make_stub "$tool"; done
+for tool in basic-memory serena bd beads-mcp context-mode rtk uv brew npm claude codex; do make_stub "$tool"; done
 # node answers `node -p ...` with $STUB_NODE_VERSION (default: new enough for context-mode)
 printf '#!/bin/sh\necho "${STUB_NODE_VERSION:-24.15.0}"\n' >"$STUBS/node"
 chmod +x "$STUBS/node"
@@ -223,7 +223,7 @@ check "an older entry is reported and left in place" grep -q 'already configured
 check "server plugin is listed once under devkit" jq -e --arg d "file://$DEVKIT_HOME/plugins/opencode/usage-sidebar" '.plugins | index($d)' "$OCD/opencode.json"
 check "the older ssh-manager entry is untouched" jq -e '.plugins | index("file:///old/place/opencode-ssh-manager")' "$OCD/opencode.json"
 check "ssh-manager is not added a second time" jq -e '[.plugins[] | select(contains("ssh-manager"))] | length == 1' "$OCD/opencode.json"
-check "terminal UI plugins go to cli.json" jq -e '.plugins | length == 5' "$OCD/cli.json"
+check "terminal UI plugins go to cli.json" jq -e '.plugins | length == 6' "$OCD/cli.json"
 check "plugin files are copied without node_modules" bash -c "test -f '$DEVKIT_HOME/plugins/opencode/usage-sidebar/package.json' && test ! -d '$DEVKIT_HOME/plugins/opencode/ssh-sidebar/node_modules'"
 check "dependencies are installed for plugins that need them" grep -q 'npm ci' "$STUB_LOG"
 before="$(snapshot)"
@@ -248,7 +248,7 @@ check "per-project plugins are refused with a reason" grep -q 'not per project' 
 
 case_start "plugins: the registry matches the plugin folders, list shows every plugin"
 dk list plugins --json >"$T/list.json"
-want="$(find "$ROOT/../plugins/opencode" "$ROOT/../plugins/claude" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort | tr '\n' ' ')"
+want="$(find "$ROOT/../plugins/opencode" "$ROOT/../plugins/claude" "$ROOT/../plugins/codex" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; | LC_ALL=C sort -u | tr '\n' ' ')"
 got="$(jq -r '[.[] | select(.kind != "setting") | .plugin] | unique | sort | join(" ")' "$T/list.json")"
 check "every plugin folder is in the registry, and nothing else (settings such as statusline have no folder)" test "$want" = "$got "
 check "the status line is listed for claude and codex" jq -e '[.[] | select(.plugin == "statusline") | .agent] | sort == ["claude","codex"]' "$T/list.json"
@@ -264,7 +264,7 @@ check "the others are not copied" test ! -d "$DEVKIT_HOME/plugins/opencode/usage
 dk install plugins --opencode --global --skip agents-sidebar,usage-sidebar >"$T/out.txt" 2>&1
 check "a skipped terminal plugin is left out" jq -e '[.plugins[] | select(contains("agents-sidebar"))] | length == 0' "$OCD/cli.json"
 check "a skipped server plugin is left out" jq -e '[.plugins[] | select(contains("usage-sidebar"))] | length == 0' "$OCD/opencode.json"
-check "the rest are installed" jq -e '(.plugins | length) == 4' "$OCD/cli.json"
+check "the rest are installed" jq -e '(.plugins | length) == 5' "$OCD/cli.json"
 check "the skip is recorded" jq -e '.plugins.opencode["agents-sidebar"] == "skipped"' "$DEVKIT_HOME/state.json"
 dk install plugins --opencode --global >"$T/out.txt" 2>&1
 check "a plain install does not bring it back" jq -e '[.plugins[] | select(contains("agents-sidebar"))] | length == 0' "$OCD/cli.json"
@@ -284,7 +284,7 @@ dk disable plugins ssh-sidebar --opencode --dry-run >"$T/out.txt" 2>&1
 check "a dry run changes nothing" test "$before" = "$(snapshot)"
 dk disable plugins ssh-sidebar --opencode >"$T/out.txt" 2>&1
 check "disable takes the plugin out of the config" jq -e '[.plugins[] | select(contains("ssh-sidebar"))] | length == 0' "$OCD/cli.json"
-check "the other plugins and the user's own entry stay" jq -e '(.plugins | length) == 5 and (.plugins | index("file:///keep/mine"))' "$OCD/cli.json"
+check "the other plugins and the user's own entry stay" jq -e '(.plugins | length) == 6 and (.plugins | index("file:///keep/mine"))' "$OCD/cli.json"
 check "the copy stays" test -d "$DEVKIT_HOME/plugins/opencode/ssh-sidebar"
 check "the state says disabled" jq -e '.plugins.opencode["ssh-sidebar"] == "disabled"' "$DEVKIT_HOME/state.json"
 dk install plugins --opencode --global >"$T/out.txt" 2>&1
@@ -299,9 +299,9 @@ check "enable puts it back" jq -e '[.plugins[] | select(contains("ssh-sidebar"))
 check "and clears the state" jq -e '(.plugins.opencode // {}) | has("ssh-sidebar") | not' "$DEVKIT_HOME/state.json"
 dk disable plugins all --opencode >/dev/null 2>&1
 check "disable all empties both OpenCode files of devkit's plugins" bash -c "jq -e '.plugins == [\"file:///keep/mine\"]' '$OCD/cli.json' && jq -e '.plugins == []' '$OCD/opencode.json'"
-check "disable all also covers a plugin that was never touched" jq -e '.plugins.opencode | length == 7' "$DEVKIT_HOME/state.json"
+check "disable all also covers a plugin that was never touched" jq -e '.plugins.opencode | length == 9' "$DEVKIT_HOME/state.json"
 dk enable plugins all --opencode >/dev/null 2>&1
-check "enable all brings every plugin back" bash -c "jq -e '.plugins | length == 6' '$OCD/cli.json' && jq -e '.plugins | length == 2' '$OCD/opencode.json'"
+check "enable all brings every plugin back" bash -c "jq -e '.plugins | length == 7' '$OCD/cli.json' && jq -e '.plugins | length == 3' '$OCD/opencode.json'"
 check "doctor is clean again" dk doctor plugins --opencode
 
 case_start "plugins: disable and enable for Claude Code, with or without an agent flag"
@@ -342,7 +342,7 @@ OCD="$XDG_CONFIG_HOME/opencode"
 dk install plugins --opencode --global >/dev/null 2>&1
 dk disable plugins ssh-sidebar --opencode >/dev/null 2>&1
 dk uninstall plugins ssh-sidebar worktree-sidebar --opencode --yes >"$T/out.txt" 2>&1
-check "the named plugins are gone from the config" jq -e '(.plugins | length) == 3' "$OCD/cli.json"
+check "the named plugins are gone from the config" jq -e '(.plugins | length) == 4' "$OCD/cli.json"
 check "their copies are gone" test ! -d "$DEVKIT_HOME/plugins/opencode/ssh-sidebar" -a ! -d "$DEVKIT_HOME/plugins/opencode/worktree-sidebar"
 check "the other copies stay" test -d "$DEVKIT_HOME/plugins/opencode/usage-sidebar"
 check "the disabled state of a removed plugin is dropped" jq -e '(.plugins.opencode // {}) | has("ssh-sidebar") | not' "$DEVKIT_HOME/state.json"
@@ -606,7 +606,7 @@ rm -f "$OCD/cli.json"
 check_not "doctor reports the damage" dk doctor basic-memory plugins --opencode
 dk doctor basic-memory plugins --opencode --fix >"$T/out.txt" 2>&1 || true
 check "--fix brings the MCP entry back" jq -e '.mcp["basic-memory"]' "$OCD/opencode.json"
-check "--fix brings the plugin list back" jq -e '.plugins | length == 5' "$OCD/cli.json"
+check "--fix brings the plugin list back" jq -e '.plugins | length == 6' "$OCD/cli.json"
 check "doctor is clean after --fix" dk doctor basic-memory plugins --opencode
 check "--fix says what it ran" grep -q 'fix: devkit install' "$T/out.txt"
 
@@ -652,6 +652,30 @@ check_not "--update with --latest has no version to move to" grep -q 'uv tool in
 dk install basic-memory --update >"$T/out.txt" 2>&1
 check "--update installs the tested version" grep -q 'uv tool install basic-memory==1.2.3' "$STUB_LOG"
 export DEVKIT_VERSIONS="$SANDBOX/versions.json"
+
+case_start "plugins: the Codex plugin goes through a local marketplace"
+dk install plugins task-tracker --codex --global >"$T/out.txt" 2>&1
+check "the plugin is copied to the devkit folder" test -f "$DEVKIT_HOME/plugins/codex/task-tracker/.codex-plugin/plugin.json"
+check "the MCP server path is absolute and points at the copy" jq -e --arg d "$DEVKIT_HOME/plugins/codex/task-tracker/server.ts" '.mcpServers["task-tracker"].args[0] == $d' "$DEVKIT_HOME/plugins/codex/task-tracker/.mcp.json"
+check "the marketplace file lists the plugin" jq -e '.name == "devkit" and (.plugins | map(.name) == ["task-tracker"])' "$DEVKIT_HOME/plugins/codex/.agents/plugins/marketplace.json"
+check "codex got the marketplace and the plugin" bash -c "grep -q 'codex plugin marketplace add $DEVKIT_HOME/plugins/codex' '$STUB_LOG' && grep -q 'codex plugin add task-tracker@devkit' '$STUB_LOG'"
+before="$(snapshot)"
+dk install plugins task-tracker --codex --global --dry-run >/dev/null 2>&1
+check "a dry run changes nothing" test "$before" = "$(snapshot)"
+# from here on codex reports the marketplace and the plugin as there
+cat >"$STUBS/codex" <<'EOF'
+#!/bin/sh
+echo "codex $*" >>"${STUB_LOG:-/dev/null}"
+case "$*" in
+  "plugin marketplace list") echo "Marketplace devkit" ;;
+  "plugin list") echo "task-tracker@devkit  installed  1.0.0" ;;
+esac
+exit 0
+EOF
+dk uninstall plugins task-tracker --codex --yes >"$T/out.txt" 2>&1
+make_stub codex
+check "uninstall takes it out of codex" grep -q 'codex plugin marketplace remove devkit' "$STUB_LOG"
+check "and removes the copy" test ! -d "$DEVKIT_HOME/plugins/codex/task-tracker"
 
 case_start "doctor tells what the mask plugin can read"
 mask_rows() { # mask_rows <tools that exist...>
