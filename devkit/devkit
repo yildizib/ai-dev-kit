@@ -19,6 +19,8 @@ DEVKIT_VERSION="$(cat "$DEVKIT_ROOT/VERSION" 2>/dev/null || echo dev)"
 . "$DEVKIT_ROOT/lib/config.sh"
 # shellcheck source=lib/lock.sh
 . "$DEVKIT_ROOT/lib/lock.sh"
+# shellcheck source=lib/selfupdate.sh
+. "$DEVKIT_ROOT/lib/selfupdate.sh"
 # shellcheck source=lib/backups.sh
 . "$DEVKIT_ROOT/lib/backups.sh"
 # shellcheck source=lib/agents.sh
@@ -43,6 +45,7 @@ Usage:
   devkit disable   plugins <plugin>... | all  [agent flags]
   devkit doctor    [<pack>...]      [flags]   (no pack: also checks the agent configs for missing paths)
   devkit list      [plugins] [--json]
+  devkit self-update [<tag>] [--check] [--dry-run]   (installed with install.sh: update to the newest release)
   devkit backups   [list] [--json]
   devkit restore   <backup|timestamp|original path> [--to <path>] [--yes] [--dry-run]
 
@@ -90,6 +93,10 @@ main() {
       exit 0
       ;;
     install | uninstall | enable | disable | doctor | list) ;;
+    self-update)
+      cmd_self_update "$@"
+      exit 0
+      ;;
     backups | restore)
       cmd_backups "$command" "$@"
       exit 0

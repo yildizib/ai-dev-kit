@@ -47,7 +47,7 @@ fi
 
 if part repo; then
   step "2. repository checks"
-  check "scripts/: shellcheck and shfmt" bash -c 'shellcheck -x -P SCRIPTDIR scripts/*.sh && shfmt -i 2 -ci -d scripts/*.sh'
+  check "scripts/ and install.sh: shellcheck and shfmt" bash -c 'shellcheck -x -P SCRIPTDIR scripts/*.sh install.sh && shfmt -i 2 -ci -d scripts/*.sh install.sh'
   check "i18n: locale files and shared copies" node scripts/check-i18n.mjs
   check "ci-parts: a change maps to the parts it touches" bash scripts/test-ci-parts.sh
   check "every JSON file is valid" bash -c 'git ls-files "*.json" | grep -v package-lock | while read -r f; do jq -e . "$f" >/dev/null || { echo "$f"; exit 1; }; done'

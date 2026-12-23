@@ -122,6 +122,16 @@ Only absolute paths count (`/...`, `~/...`, `file://...`). A bare command such a
 
 `devkit install plugins <name> --claude --migrate` also replaces a Claude Code marketplace with the same name that comes from somewhere else (an old folder, GitHub) by the devkit copy. Without `--migrate` devkit only warns.
 
+## self-update
+
+```
+devkit self-update [<tag>] [--check] [--dry-run]
+```
+
+For a devkit installed with `install.sh`: downloads the newest release (or the tag you name), unpacks it next to the old one under `~/.devkit/ai-dev-kit/<tag>`, and points `current` and the `devkit` link at it. The previous release stays on disk for a rollback (`ln -sfn ~/.devkit/ai-dev-kit/<old tag> ~/.devkit/ai-dev-kit/current`); older ones are deleted. `--check` only says whether a newer release exists. A devkit that runs from a git clone is not touched: use `git pull`.
+
+`install.sh` settings (environment): `DEVKIT_HOME`, `DEVKIT_BIN_DIR` (where the `devkit` link goes, default `~/.local/bin`), `DEVKIT_REPO_URL`. Releases are fetched over HTTPS from GitHub; there is no separate checksum.
+
 ## Running twice at once
 
 Commands that write (`install`, `uninstall`, `enable`, `disable`, `restore`, `doctor --fix`) hold a lock folder, `~/.devkit/.lock`, while they run. A second one refuses to start and tells you which process holds it. If that process is gone (a crash), the next run takes the lock over. `--dry-run`, `list`, `backups` and `doctor` without `--fix` never wait for it.

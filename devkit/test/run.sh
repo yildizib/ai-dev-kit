@@ -428,6 +428,50 @@ dk install basic-memory >"$T/out.txt" 2>&1
 check "a lock whose run is gone is taken over" grep -q 'basic-memory' "$T/out.txt"
 check "the lock is released when the run ends" bash -c "[ ! -e '$DEVKIT_HOME/.lock' ]"
 
+case_start "install.sh and self-update: install a release, update it, keep one to roll back to"
+mkrelease() { # version: a release archive built from this checkout, with that VERSION
+  local v="$1" d="$T/rel/ai-dev-kit-$1"
+  rm -rf "$d"
+  mkdir -p "$d"
+  cp -R "$ROOT" "$d/devkit"
+  cp "$ROOT/../install.sh" "$d/install.sh"
+  rm -rf "$d/devkit/test"
+  printf '%s\n' "$v" >"$d/devkit/VERSION"
+  (cd "$T/rel" && tar -czf "$T/rel/$v.tar.gz" "ai-dev-kit-$v")
+}
+mkrelease 1.0.0
+mkrelease 1.1.0
+mkrelease 1.2.0
+INST="$T/inst"
+BIN="$T/instbin"
+installsh() { DEVKIT_HOME="$INST" DEVKIT_BIN_DIR="$BIN" DEVKIT_LATEST_TAG="$1" DEVKIT_ARCHIVE_URL="file://$T/rel/${1#v}.tar.gz" bash "$ROOT/../install.sh" "${@:2}"; }
+installsh v1.0.0 >"$T/out.txt" 2>&1
+check "install.sh unpacks the release and links devkit" bash -c "[ -L '$BIN/devkit' ] && '$BIN/devkit' --version | grep -q 'devkit 1.0.0'"
+check "install.sh ships with the release, so self-update can run it" test -f "$INST/ai-dev-kit/current/install.sh"
+installsh v1.0.0 >"$T/out.txt" 2>&1
+check "running it again with the same release does nothing" grep -q 'nothing to do' "$T/out.txt"
+installsh v1.0.0 --check >"$T/out.txt" 2>&1
+check "--check says the installed one is the newest" grep -q 'is the newest release' "$T/out.txt"
+installsh v1.1.0 --check >"$T/out.txt" 2>&1
+check "--check says an update is available" grep -q 'v1.1.0 is available' "$T/out.txt"
+DEVKIT_HOME="$INST" DEVKIT_BIN_DIR="$BIN" DEVKIT_LATEST_TAG=v1.1.0 DEVKIT_ARCHIVE_URL="file://$T/rel/1.1.0.tar.gz" "$BIN/devkit" self-update >"$T/out.txt" 2>&1
+check "devkit self-update installs the newer release" bash -c "'$BIN/devkit' --version | grep -q 'devkit 1.1.0'"
+installsh v1.2.0 >/dev/null 2>&1
+check "only the current and the previous release are kept" bash -c "[ ! -d '$INST/ai-dev-kit/v1.0.0' ] && [ -d '$INST/ai-dev-kit/v1.1.0' ] && [ -d '$INST/ai-dev-kit/v1.2.0' ]"
+code=0
+installsh 'v1;rm' >"$T/out.txt" 2>&1 || code=$?
+check "a tag with odd characters is refused" bash -c "[ '$code' != 0 ] && grep -q 'not a release tag' '$T/out.txt'"
+code=0
+DEVKIT_HOME="$INST" DEVKIT_BIN_DIR="$BIN" DEVKIT_LATEST_TAG=v9.9.9 DEVKIT_ARCHIVE_URL="file://$T/rel/missing.tar.gz" bash "$ROOT/../install.sh" >"$T/out.txt" 2>&1 || code=$?
+check "a failed download fails and leaves the working release in place" bash -c "[ '$code' != 0 ] && '$BIN/devkit' --version | grep -q 'devkit 1.2.0'"
+mkdir -p "$T/ownbin"
+printf '#!/bin/sh\n' >"$T/ownbin/devkit"
+DEVKIT_HOME="$INST" DEVKIT_BIN_DIR="$T/ownbin" DEVKIT_LATEST_TAG=v1.2.0 DEVKIT_ARCHIVE_URL="file://$T/rel/1.2.0.tar.gz" bash "$ROOT/../install.sh" >"$T/out.txt" 2>&1
+check "a devkit file that is not a link is left alone" bash -c "[ ! -L '$T/ownbin/devkit' ] && grep -q 'left alone' '$T/out.txt'"
+code=0
+dk self-update >"$T/out.txt" 2>&1 || code=$?
+check "self-update refuses to run from a git checkout" bash -c "[ '$code' != 0 ] && grep -q 'git checkout' '$T/out.txt'"
+
 case_start "doctor finds config entries that point at missing paths, and says how to fix them"
 OCD="$XDG_CONFIG_HOME/opencode"
 mkdir -p "$OCD" "$HOME/.claude" "$HOME/.codex" "$T/there"
