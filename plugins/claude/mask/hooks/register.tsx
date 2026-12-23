@@ -275,13 +275,35 @@ export const remove = async ($: EngineInterface, index: number): Promise<string>
 }
 
 // --- Dosya taraması (docx / xlsx / pptx / csv / txt): maskelenemez, yalnızca uyarır ---
+// Exit codes: 2 file too large, 3 no PDF reader, 4 no OCR (see Lack). Readers: pdftotext or macOS PDFKit (swift) for PDFs;
+// tesseract or macOS Vision (swift) for pictures. A reader that is installed but fails counts as missing.
 const EXTRACT = String.raw`import sys,io,zipfile,re,base64,os,subprocess,shutil,tempfile
 mode=sys.argv[1]
 path=os.path.expanduser(sys.argv[2]) if len(sys.argv)>2 and sys.argv[2] else ''
 swift=sys.argv[3] if len(sys.argv)>3 else ''
+ocrswift=sys.argv[4] if len(sys.argv)>4 else ''
 if mode=='b64':
   if os.path.getsize(path)>8000000: sys.exit(2)
   sys.stdout.write(base64.b64encode(open(path,'rb').read()).decode()); sys.exit(0)
+if mode=='ocr':
+  data=open(path,'rb').read() if path else base64.b64decode(sys.stdin.read())
+  tmp=tempfile.NamedTemporaryFile(suffix='.img',delete=False); tmp.write(data); tmp.close()
+  try:
+    if shutil.which('tesseract'):
+      langs=subprocess.run(['tesseract','--list-langs'],capture_output=True,timeout=20).stdout.decode('utf8','ignore').split()
+      lang='+'.join(l for l in ('tur','eng') if l in langs) or 'eng'
+      r=subprocess.run(['tesseract',tmp.name,'-','-l',lang],capture_output=True,timeout=80)
+    elif shutil.which('swift') and ocrswift:
+      r=subprocess.run(['swift',ocrswift,tmp.name],capture_output=True,timeout=80)
+    else:
+      sys.exit(4)
+    if r.returncode!=0: sys.exit(4)
+    sys.stdout.write(r.stdout.decode('utf8','ignore')[:3000000])
+  except subprocess.TimeoutExpired:
+    sys.exit(4)
+  finally:
+    os.unlink(tmp.name)
+  sys.exit(0)
 raw=base64.b64decode(sys.stdin.read()) if mode=='stdin' else open(path,'rb').read()
 out=''
 if raw[:2]==b'PK':
@@ -296,15 +318,21 @@ if raw[:2]==b'PK':
     pass
 elif raw[:4]==b'%PDF':
   tmp=tempfile.NamedTemporaryFile(suffix='.pdf',delete=False); tmp.write(raw); tmp.close()
+  code=0
   try:
     if shutil.which('pdftotext'):
-      out=subprocess.run(['pdftotext','-layout',tmp.name,'-'],capture_output=True,timeout=40).stdout.decode('utf8','ignore')
+      r=subprocess.run(['pdftotext','-layout',tmp.name,'-'],capture_output=True,timeout=40)
     elif shutil.which('swift') and swift:
-      out=subprocess.run(['swift',swift,tmp.name],capture_output=True,timeout=80).stdout.decode('utf8','ignore')
+      r=subprocess.run(['swift',swift,tmp.name],capture_output=True,timeout=80)
+    else:
+      r=None
+    if r is None or r.returncode!=0: code=3
+    else: out=r.stdout.decode('utf8','ignore')
   except Exception:
-    pass
+    code=3
   finally:
     os.unlink(tmp.name)
+  if code: sys.exit(code)
 else:
   out=raw.decode('utf8','ignore')
 sys.stdout.write(out[:3000000])`
@@ -487,24 +515,47 @@ export const ocrImage = async ($: EngineInterface, ner: Ner, b64: string): Promi
   }
 }
 
-// The text of a file at `path`: documents and PDFs by extraction, pictures by the vision model.
-export const readPath = async ($: EngineInterface, path: string, ner: Ner): Promise<string> => {
-  const swift = `${$.plugin.root}/tools/pdftext.swift`
+// What a file could not be scanned for: python3 (documents, PDFs and pictures all go through it), a PDF reader, an OCR reader.
+export type Lack = 'python3' | 'pdf' | 'ocr'
+export type Reading = { text: string; lack?: Lack }
+
+// Runs the extractor. A missing python3 (the process cannot start, or the shell says 127) is told apart from a missing reader.
+const extract = async ($: EngineInterface, args: string[], stdin?: string, timeoutMs = 100000): Promise<Reading & { ok: boolean }> => {
+  const tools = [`${$.plugin.root}/tools/pdftext.swift`, `${$.plugin.root}/tools/ocr.swift`]
   try {
-    if (IMAGE.test(path)) {
-      if (!ner.on) return ''
-      const r = await $.process.run(['python3', '-c', EXTRACT, 'b64', path, swift], { timeoutMs: 20000 })
-      return r.exitCode === 0 ? await ocrImage($, ner, r.stdout.trim()) : ''
-    }
-    const r = await $.process.run(['python3', '-c', EXTRACT, 'path', path, swift], { timeoutMs: 100000 })
-    return r.exitCode === 0 ? r.stdout : ''
+    const r = await $.process.run(['python3', '-c', EXTRACT, ...args, ...tools], stdin === undefined ? { timeoutMs } : { stdin, timeoutMs })
+    if (r.exitCode === 0) return { ok: true, text: r.stdout }
+    if (r.exitCode === 127) return { ok: false, text: '', lack: 'python3' }
+    if (r.exitCode === 3) return { ok: false, text: '', lack: 'pdf' }
+    if (r.exitCode === 4) return { ok: false, text: '', lack: 'ocr' }
+    return { ok: false, text: '' }
   } catch {
-    return ''
+    return { ok: false, text: '', lack: 'python3' }
   }
 }
 
+// The text of a file at `path`: documents and PDFs by extraction, pictures by OCR (tesseract, macOS Vision) or else the local model.
+export const readPath = async ($: EngineInterface, path: string, ner: Ner): Promise<Reading> => {
+  if (!IMAGE.test(path)) {
+    const r = await extract($, ['path', path])
+    return r.lack === undefined ? { text: r.text } : { text: '', lack: r.lack }
+  }
+  const ocr = await extract($, ['ocr', path], undefined, 90000)
+  if (ocr.ok) return { text: ocr.text }
+  if (ocr.lack !== 'ocr' || !ner.on) return { text: '', lack: ocr.lack }
+  const b64 = await extract($, ['b64', path], undefined, 20000)
+  return b64.ok ? { text: await ocrImage($, ner, b64.text.trim()) } : { text: '', lack: b64.lack }
+}
+
 // An attachment's text (document, PDF) or the words in a picture; summarised, never the values.
-export const scanAttachment = async ($: EngineInterface, id: string, type: string, rules: readonly Rule[], ner: Ner): Promise<string> => {
+export const scanAttachment = async (
+  $: EngineInterface,
+  id: string,
+  type: string,
+  rules: readonly Rule[],
+  ner: Ner,
+  onLack: (lack: Lack) => void = () => undefined,
+): Promise<string> => {
   try {
     let b64 = ''
     let at: number | undefined
@@ -515,12 +566,58 @@ export const scanAttachment = async ($: EngineInterface, id: string, type: strin
       at = part.next
       if (at === undefined) break
     }
-    if (type === 'image') return await scanText($, await ocrImage($, ner, b64), rules, ner)
-    const r = await $.process.run(['python3', '-c', EXTRACT, 'stdin', '', `${$.plugin.root}/tools/pdftext.swift`], { stdin: b64, timeoutMs: 100000 })
-    return r.exitCode === 0 ? await scanText($, r.stdout, rules, ner) : ''
+    if (type === 'image') {
+      const ocr = await extract($, ['ocr', ''], b64, 90000)
+      if (ocr.ok) return await scanText($, ocr.text, rules, ner)
+      if (ocr.lack !== 'ocr' || !ner.on) {
+        if (ocr.lack !== undefined) onLack(ocr.lack)
+        return ''
+      }
+      return await scanText($, await ocrImage($, ner, b64), rules, ner)
+    }
+    const r = await extract($, ['stdin', ''], b64)
+    if (r.lack !== undefined) onLack(r.lack)
+    return r.ok ? await scanText($, r.text, rules, ner) : ''
   } catch {
     return ''
   }
+}
+
+// A toast must never break masking: the host may have no toast handler (tests, headless), so failures are swallowed.
+const notify = ($: EngineInterface, message: string): void => {
+  try {
+    void Promise.resolve($.ui.toast(message)).catch(() => undefined)
+  } catch {
+    // no toast available
+  }
+}
+
+// A file that could not be scanned passes unchecked; say so once per file (`warned` is the session's list), with the reason.
+export const reportUnscanned = ($: EngineInterface, warned: Set<string>, file: string, lack: Lack | undefined): void => {
+  if (lack === undefined || warned.has(file)) return
+  warned.add(file)
+  notify($, t('toast.unscanned', { file, why: t(`lack.${lack}` as const) }))
+}
+
+// What the machine can read, from one shell call: tool names that were found on PATH.
+export type Tools = { python3: boolean; pdf: boolean; ocr: boolean }
+export const detectTools = async ($: EngineInterface): Promise<Tools> => {
+  try {
+    const r = await $.process.run(['sh', '-c', 'for t in python3 pdftotext tesseract swift; do command -v "$t" >/dev/null 2>&1 && echo "$t"; done; true'], { timeoutMs: 5000 })
+    const found = new Set(String(r.stdout ?? '').split('\n').map(x => x.trim()))
+    return { python3: found.has('python3'), pdf: found.has('pdftotext') || found.has('swift'), ocr: found.has('tesseract') || found.has('swift') }
+  } catch {
+    return { python3: false, pdf: false, ocr: false }
+  }
+}
+
+// The one notice per session: what cannot be scanned here. Empty when all readers are there.
+export const limitsOf = (tools: Tools, isModelOn: boolean): string[] => {
+  if (!tools.python3) return [t('lack.python3')]
+  const list: string[] = []
+  if (!tools.pdf) list.push(t('lack.pdf'))
+  if (!tools.ocr && !isModelOn) list.push(t('lack.ocr'))
+  return list
 }
 
 export type FileChoice = 'mask' | 'send' | 'cancel'
@@ -546,7 +643,6 @@ export const register: Register = (on, options) => {
   setLang(options.lang)
   const fromConfig = parseTerms(options.terms)
   const approved = new Set<string>() // approved in this session
-  const unscannedWarned = new Set<string>()
   const maskedFiles = new Map<string, string>() // files the user chose to send masked
   const model = typeof options.llmModel === 'string' ? options.llmModel.trim() : ''
   // a ":cloud" model would leave this machine: it is never used
@@ -554,6 +650,7 @@ export const register: Register = (on, options) => {
   const guide = typeof options.llmGuide === 'string' ? options.llmGuide.trim() : ''
   const ner: Ner = { on: isLlmOn, model, system: defaultSystem() }
   let isNerWarned = false
+  const lackWarned = new Set<string>() // files already reported as not scanned, in this session
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -563,6 +660,8 @@ export const register: Register = (on, options) => {
     await update($, rulesAtom, () => [])
     await save($, await stored($))
     if (isLlmOn) ner.system = await readSkill($, guide)
+    const limits = limitsOf(await detectTools($), isLlmOn)
+    if (limits.length > 0) notify($, t('toast.limited', { missing: limits.join('; ') }))
     if (model !== '' && !isLlmOn) $.ui.toast(t('toast.cloudModel'))
     if (isLlmOn) {
       const state = await ollamaState($, model)
@@ -629,13 +728,13 @@ export const register: Register = (on, options) => {
     const rules = await all($, fromConfig)
 
     for (const a of e.attachments ?? []) {
-      const isPicture = a.type === 'image' && ner.on
+      const isPicture = a.type === 'image'
       const isFile = a.type === 'document' && SCANNABLE.test(a.filename ?? '')
       if (a.id === undefined || !(isPicture || isFile)) continue
       const label = a.filename ?? (isPicture ? t('file.picture') : t('file.attachment'))
       const key = `att:${label}`
       if (approved.has(key)) continue
-      const found = await scanAttachment($, a.id, a.type, rules, ner)
+      const found = await scanAttachment($, a.id, a.type, rules, ner, lack => reportUnscanned($, lackWarned, label, lack))
       if (found === '') continue
       if ((await askFile($, label, found, false)) !== 'send') return { drop: t('drop.sensitive') }
       approved.add(key)
@@ -644,7 +743,8 @@ export const register: Register = (on, options) => {
     for (const m of [...e.text.matchAll(PATHS)].slice(0, 5)) {
       const path = m[1] ?? ''
       if (approved.has(path) || maskedFiles.has(path)) continue
-      const raw = await readPath($, path, ner)
+      const { text: raw, lack } = await readPath($, path, ner)
+      reportUnscanned($, lackWarned, path, lack)
       if (raw === '') continue
       const clean = await maskFile($, raw, rules, ner)
       if (clean === raw) continue
@@ -676,7 +776,8 @@ export const register: Register = (on, options) => {
     const known = maskedFiles.get(e.file_path)
     if (known !== undefined) return { deny: maskedNotice(e.file_path, known) }
     if (SCANNABLE.test(e.file_path) && !approved.has(e.file_path)) {
-      const raw = await readPath($, e.file_path, ner)
+      const { text: raw, lack } = await readPath($, e.file_path, ner)
+      reportUnscanned($, lackWarned, e.file_path, lack)
       if (raw !== '') {
         const clean = await maskFile($, raw, await all($, fromConfig), ner)
         if (clean !== raw) {
@@ -689,9 +790,6 @@ export const register: Register = (on, options) => {
           }
           approved.add(e.file_path)
         }
-      } else if ((IMAGE.test(e.file_path) || /\.pdf$/i.test(e.file_path)) && !unscannedWarned.has(e.file_path)) {
-        unscannedWarned.add(e.file_path)
-        $.ui.toast(t('toast.unscanned', { file: e.file_path }))
       }
     }
     return next(e)

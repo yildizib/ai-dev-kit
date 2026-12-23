@@ -653,5 +653,34 @@ dk install basic-memory --update >"$T/out.txt" 2>&1
 check "--update installs the tested version" grep -q 'uv tool install basic-memory==1.2.3' "$STUB_LOG"
 export DEVKIT_VERSIONS="$SANDBOX/versions.json"
 
+case_start "doctor tells what the mask plugin can read"
+mask_rows() { # mask_rows <tools that exist...>
+  (
+    # shellcheck disable=SC1091
+    . "$ROOT/lib/common.sh" && . "$ROOT/packs/plugins.sh"
+    # shellcheck disable=SC2034
+    PACK=plugins
+    HAVE_LIST=" $* "
+    # shellcheck disable=SC2317
+    have() {
+      case "$HAVE_LIST" in
+        *" $1 "*) return 0 ;;
+        *) return 1 ;;
+      esac
+    }
+    # shellcheck disable=SC2317
+    os_name() { echo linux; }
+    mask_check
+  ) 2>&1
+}
+mask_rows >"$T/out.txt"
+check "no python3 is one warning" grep -q 'python3 not found' "$T/out.txt"
+mask_rows python3 >"$T/out.txt"
+check "no PDF reader is reported" grep -q 'no PDF reader' "$T/out.txt"
+check "no OCR reader is reported" grep -q 'no OCR reader' "$T/out.txt"
+check "a missing Ollama is not a warning" grep -q 'Ollama not installed' "$T/out.txt"
+mask_rows python3 pdftotext tesseract ollama >"$T/out.txt"
+check "all readers found: no warning" bash -c "! grep -q 'no PDF\|no OCR\|not found' '$T/out.txt'"
+
 printf '\n%s cases, %s failed checks\n' "$CASES" "$FAILS"
 [ "$FAILS" = "0" ]

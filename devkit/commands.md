@@ -67,6 +67,10 @@ devkit list      plugins [--opencode] [--claude] [--json]
 
 A status line of your own is never overwritten: devkit warns and leaves it. `--force` replaces it, and `uninstall` or `disable` puts yours back (Claude: the old `statusLine` object; Codex: your line was only commented out). `doctor` reports the setting and a missing script path.
 
+### mask
+
+`doctor` shows what the mask plugin can scan on this machine: `python3` (WARN when missing), a PDF reader (`pdftotext`, or `swift` on macOS), an OCR reader (`tesseract`, or `swift` on macOS) and Ollama (these three are optional, never a warning). Missing readers only limit scanning; rule-based masking keeps working.
+
 ## install
 
 ```

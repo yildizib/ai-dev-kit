@@ -503,6 +503,22 @@ pack_partial() {
   [ -n "$(find "$(plugins_dir)/$1" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)" ]
 }
 
+# mask_check: what the mask plugin can read on this machine. Missing readers only limit scanning; the rules keep masking.
+mask_check() {
+  local mac=0 pdf=0 ocr=0
+  [ "$(os_name)" = "darwin" ] && have swift && mac=1
+  if ! have python3; then
+    report WARN "$PACK" "mask: python3 not found, Word, Excel, PowerPoint, PDF and pictures are not scanned" "install python3"
+    return 0
+  fi
+  report OK "$PACK" "mask: python3 found"
+  if have pdftotext || [ "$mac" = 1 ]; then pdf=1; fi
+  if have tesseract || [ "$mac" = 1 ]; then ocr=1; fi
+  if [ "$pdf" = 1 ]; then report OK "$PACK" "mask: PDF reader found"; else report OK "$PACK" "mask: no PDF reader, PDFs are not scanned (optional: install poppler for pdftotext)"; fi
+  if [ "$ocr" = 1 ]; then report OK "$PACK" "mask: OCR reader found"; else report OK "$PACK" "mask: no OCR reader, pictures are not scanned unless the local model is on (optional: install tesseract)"; fi
+  if have ollama; then report OK "$PACK" "mask: Ollama found (optional, name detection)"; else report OK "$PACK" "mask: Ollama not installed (optional, name detection is off)"; fi
+}
+
 # pack_check_agent agent scope: doctor rows for the installed plugins.
 pack_check_agent() {
   local agent="$1" name file mk flag
@@ -541,6 +557,7 @@ pack_check_agent() {
         mk="$(claude_marketplace "$name" 2>/dev/null || true)"
         if claude plugin list 2>/dev/null | grep -q "$name@$mk"; then
           report OK "$PACK" "claude: $name is installed"
+          if [ "$name" = "mask" ]; then mask_check; fi
         else
           report WARN "$PACK" "claude: $name is not installed" "devkit install plugins --claude"
         fi

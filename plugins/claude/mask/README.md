@@ -41,7 +41,7 @@ Optional name detection: run `./install.sh` (installs Ollama if you agree, pulls
 
 Plugin options: **Custom terms**, **Local Ollama model**, **Extra rules for the model**, **Language** (`en` or `tr`, default `en`). The built-in detection understands English and Turkish keywords whichever language you choose.
 
-Known limits: images and PDFs need `python3` (PDF text and OCR use `swift`, so macOS) and, for images, the local model; otherwise they pass unchecked and you are told. Symlinks to secret files are resolved (needs `realpath`). `Grep` aimed at a secret file, by path or by a glob such as `.env*`, is refused; broad searches over a folder and `Glob` (names only) are not filtered, and `Bash` is guarded only by the words of the command.
+Known limits: Word, Excel, PowerPoint, PDF and pictures are read with `python3`. PDFs need `pdftotext` (poppler) or, on macOS, `swift` (PDFKit). Pictures are read by `tesseract` (Turkish and English if installed) or, on macOS, `swift` (Vision); without any of them the local model reads them, if it is on. When something is missing you get one "limited mode" notice per session and a "not scanned" notice per file, and the rules keep masking text, shell output and secret files. `devkit doctor` shows what is available. Symlinks to secret files are resolved (needs `realpath`). `Grep` aimed at a secret file, by path or by a glob such as `.env*`, is refused; broad searches over a folder and `Glob` (names only) are not filtered, and `Bash` is guarded only by the words of the command.
 
 ## Develop
 
