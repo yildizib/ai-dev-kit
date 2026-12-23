@@ -1,7 +1,9 @@
 name: ci
 
 # Pull requests: only the parts the change touches (scripts/ci-parts.sh decides), on Linux.
-# main (a release is a merge of develop): everything, on Linux and macOS.
+# main (a release is a merge of develop): everything, on Linux. There is no macOS job: GitHub has few macOS arm64 runners and
+# the job often waited 15 minutes for one and was cancelled. macOS is checked by hand before a release (devkit/test/sandbox.sh and
+# `PATH="/bin:$PATH" /bin/bash devkit/test/run.sh`, see devkit/commands.md, Testing).
 # The Docker scripts under devkit/test/docker are the same ones you run locally (docker.sh qa|e2e|existing).
 on:
   pull_request:
@@ -71,45 +73,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash devkit/test/docker/docker.sh existing
 
-  # One macOS job, not two: GitHub has few macOS arm64 runners, and the second of two jobs often waited 15 minutes for one and was cancelled.
-  macos:
-    name: macos (unit tests on bash 3.2, then a real install)
-    needs: changes
-    if: needs.changes.outputs.parts == 'all'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: tools
-        run: brew install jq shellcheck
-      - name: macOS ships bash 3.2; devkit must run on it
-        run: |
-          /bin/bash --version | head -n 1
-          PATH="/bin:$PATH" bash devkit/test/run.sh
-      - name: syntax and shellcheck (warnings and errors)
-        run: |
-          files=(devkit/devkit devkit/lib/*.sh devkit/packs/*.sh devkit/test/*.sh devkit/test/docker/*.sh scripts/*.sh)
-          for f in "${files[@]}"; do /bin/bash -n "$f"; done
-          shellcheck -x -P SCRIPTDIR -S warning "${files[@]}"
-      - run: bash scripts/test-ci-parts.sh
-      - name: the agents the sandbox test reads the result with
-        run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          curl -fsSL https://opencode.ai/install | bash
-          npm install -g @anthropic-ai/claude-code
-          {
-            echo "$HOME/.local/bin"
-            echo "$HOME/.opencode/bin"
-          } >>"$GITHUB_PATH"
-      - name: real installs in an isolated HOME under /private/tmp
-        run: bash devkit/test/sandbox.sh
-
   # One required check for branch protection: skipped jobs do not count as passed there.
   ci-ok:
     name: ci ok
-    needs: [changes, linux-qa, linux-e2e, linux-existing, macos]
+    needs: [changes, linux-qa, linux-e2e, linux-existing]
     if: always()
     runs-on: ubuntu-latest
     steps:

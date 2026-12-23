@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### repository
-- CI: the two macOS jobs are one (unit tests on bash 3.2, then the real install in a sandbox). GitHub has few macOS arm64 runners, and the second job often waited 15 minutes for one and was cancelled.
+- CI: the macOS jobs are gone. GitHub has few macOS arm64 runners and the jobs often waited 15 minutes for one and were cancelled (four runs, no result). macOS is checked by hand before a release with `devkit/test/sandbox.sh` and the unit tests on `/bin/bash` 3.2.
 
 ## 0.2.0 (2026-12-23)
 
