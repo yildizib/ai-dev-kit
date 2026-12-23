@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (2026-12-23)
 
 ### repository
 - CI: the macOS jobs are gone. GitHub has few macOS arm64 runners and the jobs often waited 15 minutes for one and were cancelled (four runs, no result). macOS is checked by hand before a release with `devkit/test/sandbox.sh` and the unit tests on `/bin/bash` 3.2.
